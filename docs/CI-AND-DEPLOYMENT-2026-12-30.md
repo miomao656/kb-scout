@@ -28,7 +28,9 @@ KB_URL=http://127.0.0.1:8117/ EXPECT_DOCS=3 EXPECT_QUERY=needle \
 ```
 
 Environment overrides for other deployments: `KB_URL`, `EXPECT_DOCS`, `EXPECT_QUERY`, `EXPECT_MIN_HITS`,
-`BROWSER_OUT`, `CHROMIUM`. `tests/browser/out/` is git-ignored. Local Chromium auto-discovery checks Playwright
+`BROWSER_OUT`, `CHROMIUM`, `CHROMIUM_NO_SANDBOX=1` (adds `--no-sandbox --disable-dev-shm-usage`, used by the
+GitHub-hosted Linux runner where unprivileged user namespaces are unavailable). `tests/browser/out/` is git-ignored.
+Local Chromium auto-discovery checks Playwright
 caches on macOS/Linux, then system Chrome/Chromium/Brave paths.
 
 ## Deployment preflight

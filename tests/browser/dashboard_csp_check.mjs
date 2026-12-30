@@ -65,11 +65,13 @@ const port = await freePort();
 const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'kb-dashboard-cdp-'));
 await fs.mkdir(OUT, { recursive: true });
 const chrome = findChromium();
-const proc = spawn(chrome, [
+const chromeArgs = [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
   `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,900',
   'about:blank',
-], { stdio: ['ignore', 'ignore', 'pipe'] });
+];
+if (process.env.CHROMIUM_NO_SANDBOX === '1') chromeArgs.push('--no-sandbox', '--disable-dev-shm-usage');
+const proc = spawn(chrome, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
 let chromeStderr = '';
 proc.stderr.on('data', (d) => { chromeStderr += d.toString(); });
 let ws;

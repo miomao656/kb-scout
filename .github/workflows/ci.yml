@@ -80,6 +80,7 @@ jobs:
           EXPECT_DOCS: "3"
           EXPECT_QUERY: "needle"
           BROWSER_OUT: tests/browser/out
+          CHROMIUM_NO_SANDBOX: "1"
         run: node tests/browser/dashboard_csp_check.mjs
       - name: Upload browser evidence
         if: always()
