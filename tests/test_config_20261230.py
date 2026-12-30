@@ -136,3 +136,10 @@ def test_cli_serve_passes_limits_and_reports_errors(tmp_path, monkeypatch, capsy
                              max_body=0, request_timeout=None)
     assert cli._run(kb, bad) == 2
     assert "max body" in capsys.readouterr().err
+
+
+def test_stats_reports_write_lock_path(tmp_path):
+    kb = _kb(tmp_path)
+    assert kb.stats()["write_lock"] == str(kb.index_path.with_name("index.db.write.lock"))
+    custom = tmp_path / "shared-write.lock"
+    assert KB(kb.root, write_lock_file=custom).stats()["write_lock"] == str(custom)

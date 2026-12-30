@@ -103,3 +103,16 @@ curl -s localhost:8117/overview | python3 -m json.tool >/dev/null
 ```
 
 For failure playbooks, see `docs/operations.md`, `docs/deployment.md`, `SECURITY.md` and `CHANGELOG.md`.
+
+Automated/post-deploy preflight:
+
+```bash
+python3 deploy/verify_deployment.py --base-url http://127.0.0.1:8117 \
+  --expect-write-lock /var/lib/kb-scout/index.db.write.lock
+# Browser/CSP gate (Node >= 22 + Chromium); CI runs this against a 3-doc fixture.
+KB_URL=http://127.0.0.1:8117/ EXPECT_DOCS=389 EXPECT_QUERY=kb-scout \
+  BROWSER_OUT=tests/browser/out node tests/browser/dashboard_csp_check.mjs
+```
+
+For multiple writer hosts, use `deploy/lock_probe.py` to prove the shared lock path excludes across hosts before
+trusting it, and add `--expect-write-lock <shared path>` to each host's preflight.

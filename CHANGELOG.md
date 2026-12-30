@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.0 — 2026-12-30
+
+### Added
+
+- **CI dashboard/CSP browser job:** `.github/workflows/ci.yml` now has a `browser` job (after `test`) that installs
+  Chromium through the Playwright CLI, starts a 3-document fixture KB server, runs `deploy/verify_deployment.py`,
+  then runs `tests/browser/dashboard_csp_check.mjs` and uploads screenshots + JSON evidence as an artifact.
+  `tests/browser/dashboard_csp_check.mjs` is dependency-free (Node >= 22 global WebSocket; raw DevTools Protocol) and
+  checks strict CSP, CSS/JS loading and computed styles, docs table, search, document viewer, delete dialog
+  open/cancel, zero CSP violations/console errors/failed requests.
+- **Deployment preflight:** `deploy/verify_deployment.py` is a read-only check of `/health`, `/stats.write_lock`
+  (optional `--expect-write-lock` with realpath comparison), strict CSP/security headers, external dashboard asset
+  links, and CSS/JS delivery. `/stats` and `kb_stats` now report `write_lock`.
+- **Shared-lock convention + probe:** `deploy/lock_probe.py hold PATH --seconds N` and
+  `expect-blocked PATH` prove (or disprove) cross-host exclusion on a candidate shared lock path; the documented
+  convention requires all writers to use the same `--write-lock-file`/`KB_WRITE_LOCK_FILE` path, and the current
+  reference deployment remains single-writer with the default `<index>.write.lock`.
+
+### Tests and documentation
+
+- `/stats.write_lock` regression test; **208 tests, 100 % statement + branch coverage**, ruff clean.
+- Added `docs/CI-AND-DEPLOYMENT-2026-12-30.md`; updated README, CONTRIBUTING, deployment/production docs and use cases.
+
 ## 1.4.0 — 2026-12-30
 
 ### Added

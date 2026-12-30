@@ -14,3 +14,4 @@ build/
 docs/diagrams/*.finalize*.json
 docs/diagrams/*.browser-check.json
 docs/diagrams/*.delivery.json
+tests/browser/out/

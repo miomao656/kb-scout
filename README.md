@@ -52,6 +52,9 @@ kb-scout --root ~/kb serve --port 8117      # MCP + REST + dashboard
 - **Optional scale optimizations** — deferred snippet computation for the returned search window,
   a bounded thread-safe SQLite read-connection pool (safe across HTTP worker threads), and opt-in buffered query logging
   (`--query-log-buffer` / `KB_QUERY_LOG_BUFFER=1`).
+- **Deployment checks** — `/stats.write_lock`, `deploy/verify_deployment.py` (health, strict CSP, asset and
+  write-lock convention preflight), `deploy/lock_probe.py` (cross-host lock probe), and a CI `browser` job that
+  runs the dashboard/CSP check in headless Chromium.
 - **Fast** — ~0.08 s rebuild for 300 docs, single-digit-ms HTTP search, no dependencies.
 
 ## Install
@@ -66,7 +69,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.4.0/kb_scout-1.4.0-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.5.0/kb_scout-1.5.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -138,6 +141,7 @@ system instead.
 | [docs/CONSOLIDATION-2026-12-30.md](docs/CONSOLIDATION-2026-12-30.md) | consolidating a legacy REST KB onto kb-scout: compatibility, hardening and rollout |
 | [docs/HARDENING-2026-12-30.md](docs/HARDENING-2026-12-30.md) | 1.3.0: inter-process write lock, strict CSP dashboard assets, directory fsync |
 | [docs/CONFIG-2026-12-30.md](docs/CONFIG-2026-12-30.md) | 1.4.0: configurable HTTP limits, shared write-lock path, browser pass |
+| [docs/CI-AND-DEPLOYMENT-2026-12-30.md](docs/CI-AND-DEPLOYMENT-2026-12-30.md) | 1.5.0: CI browser gate, deployment preflight, shared-lock convention |
 | [USE-CASES.md](USE-CASES.md) | supported contract: 76 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 | [SECURITY.md](SECURITY.md) | threat model, reporting and exposure guidance |
@@ -150,9 +154,13 @@ The dashboard is read-only until a token is entered. Bind to localhost or put it
 ## Development
 
 ```bash
-uv run --extra dev python -m pytest --cov=kb_scout --cov-branch  # 207 tests, 100 % statement / 100 % branch (gate 100 %)
+uv run --extra dev python -m pytest --cov=kb_scout --cov-branch  # 208 tests, 100 % statement / 100 % branch (gate 100 %)
 uv run --extra dev python -m ruff check src tests
 bash -n install.sh
 ```
+
+The CI `browser` job additionally runs `deploy/verify_deployment.py` and
+`node tests/browser/dashboard_csp_check.mjs` against a fixture server; see
+[docs/CI-AND-DEPLOYMENT-2026-12-30.md](docs/CI-AND-DEPLOYMENT-2026-12-30.md) for local invocations.
 
 MIT licensed.

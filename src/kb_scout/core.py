@@ -1082,6 +1082,7 @@ class KB:
                         "root": str(self.root), "index": str(self.index_path),
                         "index_exists": self.index_path.exists(),
                         "writes_enabled": self._write_enabled(),
+                        "write_lock": str(self.write_lock_file),
                         "built": self._built or meta.get("built", ""),
                         "domains": domains, "tags": sorted(tags),
                     }
@@ -1112,6 +1113,7 @@ class KB:
             "index": str(self.index_path),
             "index_exists": self.index_path.exists(),
             "writes_enabled": self._write_enabled(),
+            "write_lock": str(self.write_lock_file),
             "built": built,
             "domains": sorted({d["domain"] for d in docs if d["domain"]}),
             "tags": sorted({t for d in docs for t in d["tags"]}),

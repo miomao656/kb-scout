@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **207 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **208 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -104,7 +104,7 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U55 | JSON tools expose structured content, annotations and real error flags; invalid argument types return structured errors; instructions are sent at mount | `tools.execute`, `stdio.handle` | `test_instructions_are_in_initialize_and_modern_discover`, `test_tool_errors_set_is_error_and_structured_content`, `test_tool_annotations_and_argument_validation`, `test_tool_errors_have_structured_content_and_validate_types` |
 | U56 | `kb_list` returns a page object with total/next_offset and bounded default; `kb_gaps` has a limit | `execute` | `test_list_pagination_and_bounds`, `test_gaps_limit_and_stats_write_capability` |
 | U57 | `kb_put` supports safe new-document paths, reports created vs update, and rejects path conflicts | `KB.put`, `execute` | `test_put_path_created_conflict_and_update` |
-| U58 | `kb_stats` exposes write capability without leaking the token | `KB.stats` | `test_gaps_limit_and_stats_write_capability` |
+| U58 | `kb_stats`/`/stats` expose write capability and the effective `write_lock` path without leaking the token | `KB.stats` | `test_gaps_limit_and_stats_write_capability`, `test_stats_reports_write_lock_path` |
 | U59 | Every tool publishes an `outputSchema` and returns matching `structuredContent` | `TOOLS`, `stdio` | `test_output_schemas_cover_real_results` |
 | U60 | `kb_put` dry-run validates target/etag without writing | `KB.put`, `execute` | `test_put_dry_run_validates_without_writing` |
 | U61 | Documents are exposed as `kb://doc/{id}` resources with list, template and read, including modern/legacy transports | `stdio` resource handlers | `test_resources_list_template_read_and_errors`, `test_uc_stdio_initialize_tools_and_negotiation` |
@@ -135,6 +135,9 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U86 | Conditional writes from different `KB` instances/processes are serialized through a shared write lock (default `<index>.write.lock`, or `--write-lock-file`/`KB_WRITE_LOCK_FILE` for separate indexes); reindex keeps `<index>.lock` | `_lock_file`, `_file_lock`, `_write_file_lock`, `write_lock_file` | `test_conditional_put_is_serialized_across_kb_instances`, `test_shared_write_lock_file_serializes_separate_indexes`, `test_write_lock_file_default_and_cli_env` |
 | U87 | Dashboard has no inline scripts/styles or `style=` attributes; CSS/JS assets support ETag/304 and the CSP is `'self'` only | `dashboard.CSS/JS/HTML`, `/assets/*` | `test_dashboard_assets_strict_csp_and_304`, `test_dashboard_and_read_endpoints` |
 | U88 | Markdown replace is followed by best-effort parent-directory fsync (graceful when directory fsync is unsupported) | `_atomic_write`, `_fsync_dir` | `test_atomic_write_fsyncs_parent_directory`, `test_fsync_dir_handles_missing_and_unsupported` |
+| U89 | Deployment preflight verifies health, `/stats.write_lock` convention, strict CSP/headers and dashboard CSS/JS delivery | `deploy/verify_deployment.py` | CI `browser` job; local fixture run (pass + wrong-lock failure) |
+| U90 | CI browser gate loads the dashboard in headless Chromium and checks CSP, assets, styles, docs table, search, viewer, delete-dialog open/cancel and zero violations/errors | `tests/browser/dashboard_csp_check.mjs`, `.github/workflows/ci.yml` `browser` job | CI `browser` job; local fixture run `BROWSER_CHECK_OK` |
+| U91 | Cross-host shared-lock candidate can be held on one host and is observed blocked on another; failure keeps single writer | `deploy/lock_probe.py` | local hold → `BLOCKED`, post-release → `ACQUIRED` (exit 1); documented convention |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

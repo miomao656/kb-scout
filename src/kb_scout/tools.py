@@ -144,6 +144,7 @@ _OUTPUT_SCHEMAS = {
         "docs": {"type": "integer"}, "bytes": {"type": "integer"},
         "queries": {"type": "integer"}, "pruned": {"type": "integer"},
         "writes_enabled": {"type": "boolean"}, "index_exists": {"type": "boolean"},
+        "write_lock": {"type": "string"},
         "domains": {"type": "array", "items": {"type": "string"}},
         "tags": {"type": "array", "items": {"type": "string"}},
     }),

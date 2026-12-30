@@ -18,6 +18,11 @@ The CI gate is 100% branch-aware coverage; keep new behavior covered and update 
 when adding a documented contract. For integration work, test both the legacy `initialize` MCP path and the modern
 `2026-07-28` stateless path, plus stdio and HTTP transports.
 
+The `browser` CI job additionally runs `deploy/verify_deployment.py` and
+`tests/browser/dashboard_csp_check.mjs` against a small fixture server. If you touch the dashboard, CSP headers or
+HTTP asset routes, run both locally (Node >= 22 + Chromium; see `docs/CI-AND-DEPLOYMENT-2026-12-30.md`) and keep
+the artifact evidence.
+
 ## Design rules
 
 - Prefer the standard library and small, inspectable code; avoid adding runtime dependencies.

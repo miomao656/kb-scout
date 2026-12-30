@@ -83,3 +83,18 @@ ENTRYPOINT ["kb-scout", "--root", "/kb", "serve", "--bind", "0.0.0.0", "--port",
 ```
 
 Mount the docs at `/kb`. The token file lives at `/kb/_meta/token` inside the mount.
+
+## Deployment checks and multi-writer lock convention
+
+- `python3 deploy/verify_deployment.py --base-url http://127.0.0.1:8117 [--expect-write-lock PATH]` checks health,
+  `/stats.write_lock`, strict CSP/security headers, dashboard asset links and CSS/JS delivery. Add
+  `--expect-write-lock` in automation so a deployment cannot drift from its agreed lock path (realpath comparison
+  handles `/tmp` symlink differences).
+- The dashboard/CSP browser gate can be run locally against a fixture with
+  `KB_URL=... EXPECT_DOCS=N EXPECT_QUERY=term BROWSER_OUT=tests/browser/out node tests/browser/dashboard_csp_check.mjs`
+  (Node >= 22 + Chromium; see `docs/CI-AND-DEPLOYMENT-2026-12-30.md`).
+- If a second writer host is ever added, every writer must use the same shared lock file via
+  `--write-lock-file PATH` / `KB_WRITE_LOCK_FILE` on a filesystem with reliable cross-host locking. Prove exclusion
+  first with `deploy/lock_probe.py hold PATH --seconds 5` on one host and
+  `deploy/lock_probe.py expect-blocked PATH` on the other (`BLOCKED`/exit 0 is required). If the probe fails, keep
+  one writer host. The current reference deployment stays single-writer and uses the default `<index>.write.lock`.
