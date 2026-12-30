@@ -76,7 +76,8 @@ def test_uc_stdio_serve_loop(vault):
     stdio_mod.serve(vault, stdin=io.StringIO("\n".join(lines)), stdout=out)
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
     flatten = [r for item in replies for r in (item if isinstance(item, list) else [item])]
-    assert [r["id"] for r in flatten] == [1, 2]
+    assert [r["id"] for r in flatten] == [1, 2, None]
+    assert flatten[-1]["error"]["code"] == -32600
 
 
 # --------------------------------------------------------------- tool layer

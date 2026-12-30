@@ -30,6 +30,9 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
    - `GET /health` is lightweight (uses the index count when present); monitor it and `/overview` for docs, errors and
      doctor problems. `/overview` is a snapshot and may scan on first use if the index is not built.
    - Run `kb-scout doctor` before releases/backup restores; it flags duplicate/unsafe ids and secret-like lines.
+   - HTTP handlers enforce a 30 s socket timeout, send nosniff/no-referrer/frame-deny/CSP headers and answer `HEAD`
+     for `GET` routes. Keep them behind TLS/reverse proxy for remote exposure; `/docs` returns the full raw corpus
+     to any reader, so restrict the bind/firewall accordingly.
 4. **Index and updates**
    - Build the index with `kb-scout --root ... reindex` after bulk imports. Normal searches/list/stats rebuild lazily
      and update changed documents incrementally (schema versioned; old/corrupt indexes fall back to full rebuild).
@@ -61,8 +64,9 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
      present. Large write bursts still do signature scans; incremental updates are transactional.
    - The HTTP service is threaded; add a reverse proxy/rate limits if exposed beyond a small trusted group. Request
      bodies are capped at 2 MB; MCP responses have explicit pagination (`limit`/`offset`/`max_chars`).
-   - Query/prune logs and the index are local state; rotate/back up as needed. `gaps` caching refreshes by its log
-     state and a one-minute time bucket (so old queries age out).
+   - Query/prune/feedback logs and the index are local state; rotate/back up as needed. `gaps` reads the active
+     query log and its `.1` rotation, and its cache refreshes by both files' state plus a one-minute time bucket
+     (so old queries age out).
    - Do not run multiple writers or multiple independent indexes against one tree unless you accept eventual/last
      writer wins; no user accounts/per-doc ACLs exist.
 

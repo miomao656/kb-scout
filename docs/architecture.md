@@ -9,8 +9,9 @@ markdown tree (your docs, in git if you like)
         ▼
    KB(root) ──► SQLite FTS5 index  <root>/_meta/index.db   (derived, safe to delete)
      │  │
-     │  ├── query log  <root>/_meta/queries.jsonl  → gaps()
-     │  └── delete audit <root>/_meta/pruned.jsonl → pruned()
+     │  ├── query log  <root>/_meta/queries.jsonl(.1) → gaps()
+     │  ├── delete audit <root>/_meta/pruned.jsonl    → pruned()
+     │  └── feedback   <root>/_meta/feedback.jsonl    → legacy POST /feedback
      ▼
  tools (search/show/list/gaps/stats/put) ──► stdio MCP   (harness spawns it)
                                          └─► HTTP: POST /mcp + REST + dashboard
@@ -72,14 +73,22 @@ cannot be buried behind common ones.
   reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins. Cross-process Markdown writers are
   still not coordinated: designate one writer host.
 - Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
-  rotated/appended line-wise.
+  rotated/appended line-wise. `gaps()` reads both the active query log and its `.1` rotation, so one rotation does
+  not lose the tail of the gap window.
 - Reads degrade quietly: an unreadable document is skipped, a corrupt index yields no hits, until the next successful
   rebuild. If any changed document cannot be read during an incremental update, the update falls back to a full
   rebuild (which skips unreadable docs) instead of recording a signature that could hide stale index rows.
 - HTTP uses `HTTP/1.1` keep-alive, gzip for larger bodies, and ETag/304/Cache-Control for static dashboard/tool
   responses. A request-body framing error (bad length, malformed chunking, over the 2 MB cap) closes the connection
   after the 400/413 response, so unread bytes can never be parsed as another request. The dashboard calls
-  `GET /overview` once instead of separately scanning through stats/health/list/gaps/doctor/pruned.
+  `GET /overview` once instead of separately scanning through stats/health/list/gaps/doctor/pruned. Requests have a
+  30-second socket timeout, responses carry `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and a CSP,
+  and `HEAD` is supported on all `GET` routes.
+- A full index rebuild invalidates idle pooled readers and replaces the index atomically; on Windows-style sharing
+  violations a `PermissionError` from `os.replace()` is retried (5 × 50 ms) before the rebuild fails. The write
+  lock serializes `put`/`delete`, and query-log rotation keeps the previous file readable through `gaps()`.
+- `GET /docs` exposes the raw Markdown export for simple legacy clients; it applies the same reserved-path,
+  symlink and unreadable-file guards as the rest of the read path. `POST /feedback` is optional and token-gated.
 
 ## Security model
 

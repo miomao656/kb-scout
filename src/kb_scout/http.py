@@ -15,6 +15,15 @@ from .stdio import handle as handle_rpc
 from .tools import TOOLS, truncate_body
 
 MAX_BODY = 2_000_000
+REQUEST_TIMEOUT = 30
+SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy",
+     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+     "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
+)
 
 
 class PayloadTooLarge(Exception):
@@ -34,6 +43,7 @@ def make_handler(kb: KB, token: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = f"kb-scout/{__version__}"
+        timeout = REQUEST_TIMEOUT
 
         def log_message(self, *args):  # quiet by default
             pass
@@ -46,6 +56,8 @@ def make_handler(kb: KB, token: str | None = None):
                 etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
                 if self.headers.get("If-None-Match") == etag:
                     self.send_response(304)
+                    for key, value in SECURITY_HEADERS:
+                        self.send_header(key, value)
                     self.send_header("ETag", etag)
                     self.send_header("Cache-Control", cache_control)
                     self.send_header("Content-Length", "0")
@@ -59,12 +71,15 @@ def make_handler(kb: KB, token: str | None = None):
             self.send_response(code)
             if self.close_connection:
                 self.send_header("Connection", "close")
+            for key, value in SECURITY_HEADERS:
+                self.send_header(key, value)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             for key, value in extra:
                 self.send_header(key, value)
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
 
         def _json(self, code: int, obj) -> None:
             self._send(code, json.dumps(obj, ensure_ascii=False).encode())
@@ -75,6 +90,9 @@ def make_handler(kb: KB, token: str | None = None):
                 auth = self.headers.get("Authorization") or ""
                 got = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             return got or None
+
+        def _client(self) -> str:
+            return self.headers.get("X-KB-Client") or self.client_address[0]
 
         def _body_error(self, exc):
             self.close_connection = True
@@ -125,6 +143,9 @@ def make_handler(kb: KB, token: str | None = None):
         def _too_large(self) -> None:
             self._json(413, {"error": f"request body over {MAX_BODY} bytes"})
 
+        def do_HEAD(self) -> None:
+            self.do_GET()
+
         # -- routes ---------------------------------------------------------
         def do_GET(self) -> None:
             u = urlparse(self.path)
@@ -138,19 +159,22 @@ def make_handler(kb: KB, token: str | None = None):
                 return self._json(200, {
                     "stats": stats,
                     "health": {"ok": True, "docs": stats["docs"], "tools": len(TOOLS),
-                               "version": __version__},
+                               "version": __version__, "relax": True, "meta_aware": True},
                     "docs": kb.list(), "gaps": kb.gaps(), "doctor": {"problems": kb.doctor()},
                     "pruned": kb.pruned(limit=50),
                 })
             if u.path == "/health":
                 return self._json(200, {"ok": True, "docs": kb.count(),
-                                        "tools": len(TOOLS), "version": __version__})
+                                        "tools": len(TOOLS), "version": __version__,
+                                        "relax": True, "meta_aware": True})
             if u.path == "/search":
                 tags = [t for v in q.get("tags", []) for t in v.split(",") if t]
-                return self._json(200, kb.search(one("q", ""), limit=_int(one("limit"), 10),
-                                                 tags=tags or None, domain=one("domain"),
-                                                 relax=one("relax") != "0",
-                                                 host=one("host"), offset=_int(one("offset"), 0)))
+                out = kb.search(one("q", ""), limit=_int(one("limit"), 10),
+                                tags=tags or None, domain=one("domain"),
+                                relax=one("relax") != "0",
+                                host=one("host"), offset=_int(one("offset"), 0))
+                out["total"] = out["n"]
+                return self._json(200, out)
             if u.path == "/show":
                 doc = kb.show(one("id", ""))
                 if not doc:
@@ -162,6 +186,8 @@ def make_handler(kb: KB, token: str | None = None):
                 return self._json(200, doc)
             if u.path == "/list":
                 return self._json(200, kb.list(tag=one("tag"), domain=one("domain")))
+            if u.path == "/docs":
+                return self._json(200, kb.raw_docs())
             if u.path == "/gaps":
                 return self._json(200, kb.gaps(days=_int(one("days"), 7)))
             if u.path == "/stats":
@@ -169,7 +195,13 @@ def make_handler(kb: KB, token: str | None = None):
             if u.path == "/pruned":
                 return self._json(200, kb.pruned(limit=_int(one("limit"), 50)))
             if u.path == "/doctor":
-                return self._json(200, {"problems": kb.doctor()})
+                problems = kb.doctor()
+                stats = kb.stats()
+                return self._json(200, {
+                    "ok": not problems, "problems": problems, "issues": problems,
+                    "issue_count": len(problems), "docs": stats["docs"],
+                    "domains": len(stats["domains"]), "queries_logged": stats["queries"],
+                })
             if u.path == "/tools":
                 return self._send(200, json.dumps(TOOLS, ensure_ascii=False).encode(),
                                   cache_control="max-age=60")
@@ -215,7 +247,9 @@ def make_handler(kb: KB, token: str | None = None):
                 if not isinstance(text, str):
                     return self._json(400, {"ok": False, "code": 400,
                                             "error": "text must be a string"})
-                etag = payload.get("etag") or self.headers.get("If-Match")
+                etag = payload.get("etag")
+                if etag is None:
+                    etag = self.headers.get("If-Match")
                 if etag is not None and not isinstance(etag, str):
                     return self._json(400, {"ok": False, "code": 400,
                                             "error": "etag must be a string"})
@@ -241,11 +275,30 @@ def make_handler(kb: KB, token: str | None = None):
                 res = kb.delete(str(payload.get("id") or ""), token=self._auth(),
                                 reason=str(payload.get("reason") or ""))
                 return self._json(int(res.get("code") or (200 if res.get("ok") else 400)), res)
+            if self.path == "/feedback":
+                token = self._auth()
+                if not kb._authorised(token):
+                    return self._json(403, {"ok": False, "error": "writes require X-KB-Token"})
+                try:
+                    payload = self._body()
+                except PayloadTooLarge:
+                    return self._too_large()
+                if payload is None:
+                    return self._json(400, {"ok": False, "error": "invalid json"})
+                res = kb.record_feedback(payload, token=token, client=self._client())
+                return self._json(int(res.get("code") or (200 if res.get("ok") else 400)), res)
             return self._json(404, {"error": "not found"})
 
         def _rpc(self, msg) -> dict | list | None:
             if isinstance(msg, list):
-                replies = [r for r in (self._one(m) for m in msg if isinstance(m, dict)) if r]
+                if not msg:
+                    return rpc_error(None, -32600, "invalid request")
+                replies = []
+                for item in msg:
+                    reply = self._one(item) if isinstance(item, dict) else rpc_error(
+                        None, -32600, "invalid request")
+                    if reply:
+                        replies.append(reply)
                 return replies or None
             if not isinstance(msg, dict):
                 return {"jsonrpc": "2.0", "id": None,

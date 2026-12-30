@@ -39,12 +39,10 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
     if not isinstance(msg, dict):
         return rpc_error(None, -32600, "invalid request")
     mid, method = msg.get("id"), msg.get("method")
-    if isinstance(method, str) and method.startswith("notifications/"):
+    if "id" not in msg or (isinstance(method, str) and method.startswith("notifications/")):
         return None
     params = msg.get("params") or {}
     if not isinstance(params, dict):
-        if mid is None:
-            return None
         return rpc_error(mid, -32602, "params must be an object")
 
     if is_modern(msg) or method == "server/discover":
@@ -73,8 +71,6 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
         elif method == "tools/call":
             result = _tool_result(kb, params, token)
         else:
-            if mid is None:
-                return None
             return rpc_error(mid, -32601, f"method not found: {method}")
         if method == "tools/call":
             return {"jsonrpc": "2.0", "id": mid, "result": complete(result, SERVER)}
@@ -102,9 +98,7 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
         return {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
     if method == "tools/call":
         return {"jsonrpc": "2.0", "id": mid, "result": _tool_result(kb, params, token)}
-    if mid is not None:
-        return rpc_error(mid, -32601, f"method not found: {method}")
-    return None
+    return rpc_error(mid, -32601, f"method not found: {method}")
 
 
 def _tool_result(kb: KB, params: dict, token: str | None) -> dict:
@@ -164,7 +158,15 @@ def serve(kb: KB, token: str | None = None, stdin=None, stdout=None) -> None:
         except json.JSONDecodeError:
             continue
         if isinstance(msg, list):  # JSON-RPC batch
-            replies = [r for r in (safe(m) for m in msg if isinstance(m, dict)) if r]
+            if not msg:
+                write(rpc_error(None, -32600, "invalid request"))
+                continue
+            replies = []
+            for item in msg:
+                reply = safe(item) if isinstance(item, dict) else rpc_error(
+                    None, -32600, "invalid request")
+                if reply is not None:
+                    replies.append(reply)
             if replies:
                 write(replies)
             continue

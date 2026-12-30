@@ -186,6 +186,16 @@ class KB:
             docs.append(self._doc(p, raw, self.root))
         return docs
 
+    def raw_docs(self) -> dict[str, str]:
+        """Return {relative path: raw markdown} for every document (legacy bulk clients)."""
+        out: dict[str, str] = {}
+        for p in self._iter_paths():
+            try:
+                out[str(p.relative_to(self.root))] = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+        return out
+
     def _indexed_path(self, doc_id: str) -> pathlib.Path | None:
         """Resolve a frontmatter id from the SQLite docmeta map when an index exists."""
         if not self.index_path.exists():
@@ -404,6 +414,29 @@ class KB:
         self._pruned_cache = (key, out)
         return out
 
+    def record_feedback(self, payload: dict, token: str | None = None, client: str = "") -> dict:
+        """Append a token-gated usefulness record to `_meta/feedback.jsonl` (legacy API)."""
+        if not self._authorised(token):
+            return {"ok": False, "code": 403,
+                    "error": "writes disabled (no token file) or bad token"}
+        if not isinstance(payload, dict):
+            return {"ok": False, "code": 400, "error": "json body must be an object"}
+        rec = dict(payload)
+        rec["ts"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        rec["client"] = str(client or "")[:200]
+        try:
+            line = json.dumps(rec, ensure_ascii=False) + "\n"
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "code": 400, "error": f"invalid feedback: {exc}"}
+        with self._write_lock:
+            try:
+                self.meta.mkdir(parents=True, exist_ok=True)
+                with open(self.meta / "feedback.jsonl", "a", encoding="utf-8") as fh:
+                    fh.write(line)
+            except OSError as exc:
+                return {"ok": False, "code": 500, "error": str(exc)}
+        return {"ok": True}
+
     def _authorised(self, token: str | None) -> bool:
         try:
             want = self.token_file.read_text(encoding="utf-8").strip()
@@ -547,7 +580,18 @@ class KB:
                         db.commit()
                     finally:
                         db.close()
-                    os.replace(tmp, self.index_path)
+                    last_exc = PermissionError("index replace failed")
+                    for attempt in range(5):
+                        self._bump_read_generation()
+                        try:
+                            os.replace(tmp, self.index_path)
+                            break
+                        except PermissionError as exc:
+                            last_exc = exc
+                            if attempt < 4:
+                                time.sleep(0.05)
+                    else:
+                        raise last_exc
                 finally:
                     with contextlib.suppress(OSError):
                         tmp.unlink()
@@ -924,11 +968,15 @@ class KB:
         """Queries that matched nothing (documentation gaps) and frequent queries."""
         limit = max(0, int(limit))
         path = self.meta / "queries.jsonl"
-        try:
-            st = path.stat()
-            state = (st.st_mtime_ns, st.st_size)
-        except OSError:
-            state = None
+        paths = [path, path.with_name(path.name + ".1")]
+        states = []
+        for p in paths:
+            try:
+                st = p.stat()
+                states.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                states.append(None)
+        state = tuple(states)
         now = time.time()
         key = (state, days, limit, int(now // 60))
         if self._gaps_cache is not None and self._gaps_cache[0] == key:
@@ -936,32 +984,36 @@ class KB:
         cutoff = now - max(0, days) * 86400
         misses: dict[str, int] = {}
         frequent: dict[str, int] = {}
-        if path.exists():
+        lines = []
+        for p in paths:
+            if p.exists():
+                with contextlib.suppress(OSError):
+                    lines.extend(p.read_text(errors="replace").splitlines())
+        for line in lines:
             try:
-                lines = path.read_text(errors="replace").splitlines()
-            except OSError:
-                lines = []
-            for line in lines:
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                q = str(rec.get("q") or "").strip().lower()
-                if not q:
-                    continue
-                try:
-                    ts = time.mktime(time.strptime(str(rec.get("ts", ""))[:19], "%Y-%m-%dT%H:%M:%S"))
-                except ValueError:
-                    ts = time.time()
-                if ts < cutoff:
-                    continue
-                frequent[q] = frequent.get(q, 0) + 1
-                if not rec.get("n"):
-                    misses[q] = misses.get(q, 0) + 1
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            q = str(rec.get("q") or "").strip().lower()
+            if not q:
+                continue
+            try:
+                ts = time.mktime(time.strptime(str(rec.get("ts", ""))[:19], "%Y-%m-%dT%H:%M:%S"))
+            except ValueError:
+                ts = time.time()
+            if ts < cutoff:
+                continue
+            frequent[q] = frequent.get(q, 0) + 1
+            if not rec.get("n"):
+                misses[q] = misses.get(q, 0) + 1
         out = {
             "days": days,
+            "window_days": days,
+            "searches": sum(frequent.values()),
+            "distinct": len(frequent),
+            "zero_result": sum(misses.values()),
             "misses": sorted(((c, q) for q, c in misses.items()), reverse=True)[:limit],
             "frequent": sorted(((c, q) for q, c in frequent.items()), reverse=True)[:limit],
             "limit": limit,

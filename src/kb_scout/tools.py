@@ -134,7 +134,9 @@ _OUTPUT_SCHEMAS = {
         "offset": {"type": "integer"}, "next_offset": {"type": ["integer", "null"]},
     }),
     "kb_gaps": _object_schema({
-        "days": {"type": "integer"}, "limit": {"type": "integer"},
+        "days": {"type": "integer"}, "window_days": {"type": "integer"},
+        "searches": {"type": "integer"}, "distinct": {"type": "integer"},
+        "zero_result": {"type": "integer"}, "limit": {"type": "integer"},
         "misses": {"type": "array", "items": {"type": "array"}},
         "frequent": {"type": "array", "items": {"type": "array"}},
     }),

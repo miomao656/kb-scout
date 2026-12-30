@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **187 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **198 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -51,7 +51,7 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 
 | # | Use case | Served by | Covered by |
 |---|---|---|---|
-| U20 | See queries that returned nothing = docs to write next | `KB.gaps`, `kb_gaps`, `GET /gaps` | `test_uc_search_logs_and_gaps_report`, `test_uc_http_read_routes` |
+| U20 | See queries that returned nothing = docs to write next; totals/window fields for legacy clients; active + rotated `.1` query log | `KB.gaps`, `kb_gaps`, `GET /gaps` | `test_uc_search_logs_and_gaps_report`, `test_uc_http_read_routes`, `test_gaps_reads_rotated_query_log_and_invalidates`, `test_legacy_compatibility_fields` |
 | U21 | See frequent queries | `gaps()["frequent"]` | `test_uc_search_logs_and_gaps_report` |
 | U22 | Gap report tolerates corrupt/old records and a missing log | `gaps` parsing | `test_uc_gaps_tolerates_corrupt_and_old_records`, `test_uc_pruned_and_gaps_report_unreadable_logs` |
 | U23 | Query log cannot grow forever | `_rotate` at 5 MB | `test_uc_query_log_rotates_and_survives_io_errors` |
@@ -77,7 +77,7 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U33 | MCP over stdio for harnesses; one JSON-RPC message per line | `stdio.serve` | `test_uc_stdio_serve_loop`, `test_uc_stdio_initialize_tools_and_negotiation` |
 | U34 | MCP over HTTP (`POST /mcp`), JSON or SSE per `Accept` | `http` transport | `test_uc_http_mcp_rpc`, `test_uc_http_sse_response` |
 | U35 | Notifications answered with 202, never a body | both transports | `test_http_notification_is_202` |
-| U36 | JSON-RPC batches, invalid JSON, unknown methods, tool errors keep the session alive | both transports | `test_uc_stdio_serve_loop`, `test_uc_http_invalid_and_oversized_requests`, `test_uc_stdio_tool_call_and_errors` |
+| U36 | JSON-RPC batches (invalid entries get `-32600`, empty batch rejected), notifications without `id` get no reply, invalid JSON, unknown methods and tool errors keep the session alive | both transports | `test_uc_stdio_serve_loop`, `test_uc_http_invalid_and_oversized_requests`, `test_uc_stdio_tool_call_and_errors`, `test_notifications_without_id_and_invalid_batch_entries`, `test_http_empty_and_invalid_batches` |
 | U37 | Protocol-version negotiation with clients (`2024-11-05` … `2025-06-18`) | `protocol.negotiate` | `test_uc_protocol_negotiation_and_empty_listings`, `test_uc_stdio_initialize_tools_and_negotiation` |
 | U38 | Resource/prompt listings answered empty instead of erroring | `protocol.empty_listing` | same |
 | U39 | Chunked request bodies accepted (some MCP clients), malformed chunking is a 400 and closes the connection | `_read_body` | `test_uc_http_chunked_body`, `test_uc_http_chunked_garbage_is_a_bad_request`, `test_http_keepalive_and_body_error_close_behavior` |
@@ -95,7 +95,7 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U46 | Library embedding (`KB` in-process) | `kb_scout.KB` | `test_uc_*` (every core test uses the class directly) |
 | U47 | Read-side symlinks cannot expose Markdown outside the root | `_iter_paths`/`_find` resolved-path guard | `test_symlink_reads_stay_inside_root` |
 | U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing closes on body errors | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive`, `test_http_keepalive_and_body_error_close_behavior` |
-| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409, including concurrent writers; writes are atomic UTF-8 | `KB.put`/`show`, `_write_lock`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields`, `test_conditional_put_is_serialized` |
+| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409, including concurrent writers; explicit empty payload etag does not fall back to `If-Match`; writes are atomic UTF-8 | `KB.put`/`show`, `_write_lock`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields`, `test_conditional_put_is_serialized`, `test_put_empty_payload_etag_does_not_fall_back_to_if_match` |
 | U50 | Cross-process index serialization, keywords indexing, bounded query logging | `_file_lock`, `reindex`, `_log_query` | `test_keywords_are_searchable`, `test_query_log_is_bounded` |
 | U51 | Modern MCP `2026-07-28` discovery/stateless tools while legacy initialize clients still work | `protocol.py`, shared `stdio` handler, HTTP header validation | `test_modern_protocol_discovery_and_stateless_tools`, `test_http_modern_protocol_header_and_result_type` |
 | U52 | `GET /show max_chars`, PUT status codes, malformed-field and log-record robustness | `http.py`, `core.gaps/pruned` | `test_http_show_max_chars_and_write_statuses`, `test_gaps_and_pruned_ignore_non_object_json`, `test_put_io_errors_are_returned` |
@@ -126,6 +126,12 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U77 | Modern `2026-07-28` list/read results include required `ttlMs` and `cacheScope` fields | `protocol.cacheable`, `stdio` modern path | `test_modern_cacheable_results_include_ttl_and_scope` |
 | U78 | Malformed list-valued scalar frontmatter never breaks indexing, lookup or doctor | `_text` fallbacks in `_doc` | `test_malformed_frontmatter_scalars_are_coerced` |
 | U79 | Doctor reports missing SQLite FTS5 support instead of leaving search silently empty | `_fts5_ready`, `doctor` | `test_doctor_reports_missing_fts5` |
+| U80 | Raw corpus export for legacy clients (`GET /docs`), excluding reserved and unreadable files | `KB.raw_docs`, `/docs` | `test_docs_endpoint_exports_raw_markdown_and_skips_reserved`, `test_raw_docs_skips_unreadable_file` |
+| U81 | Legacy-compatible read fields: `/search.total`, `/health.relax/meta_aware`, `/gaps` window/total counters, `/doctor` summary fields | `http.Handler`, `KB.gaps` | `test_legacy_compatibility_fields` |
+| U82 | Token-gated feedback log (`POST /feedback` → `_meta/feedback.jsonl`) compatible with old `kb` clients | `KB.record_feedback`, `/feedback` | `test_feedback_endpoint_requires_token_and_appends`, `test_record_feedback_validation_and_io_error` |
+| U83 | Query-log rotation does not drop gaps: `gaps()` reads active + `.1` log and cache keys both files | `KB.gaps`, `KB._rotate` | `test_gaps_reads_rotated_query_log_and_invalidates` |
+| U84 | HTTP requests have a 30 s timeout, security headers and `HEAD` support | `http.Handler` | `test_http_head_timeout_and_security_headers` |
+| U85 | Full index replacement closes idle readers and retries `PermissionError` (Windows-style sharing violation) | `KB.reindex` | `test_reindex_retries_permission_error_and_cleans_up` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

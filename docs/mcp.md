@@ -11,7 +11,7 @@ same on either.
 | `kb_search` | `query` (required), `limit` (8, max 50), `offset` (0), `tags`, `domain`, `host`, `relax` (true) | JSON `{query, n, hits, returned, offset, next_offset, relaxed, limit}` |
 | `kb_show` | `id` (required), `max_chars` (0 = to end), `offset` (0) | markdown title/metadata/body plus structured `{...,etag,body,offset,next_offset,total_chars,truncated}` |
 | `kb_list` | `tag`, `domain`, `limit` (100, max 500), `offset` (0) | JSON `{docs, total, count, offset, next_offset}` |
-| `kb_gaps` | `days` (7), `limit` (30, max 100) | JSON `{days, limit, misses:[[count, query]], frequent:[[count, query]]}` |
+| `kb_gaps` | `days` (7), `limit` (30, max 100) | JSON `{days, window_days, searches, distinct, zero_result, limit, misses:[[count, query]], frequent:[[count, query]]}` |
 | `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, `writes_enabled`, query+prune counts |
 | `kb_put` | `text` (full markdown incl. frontmatter), `etag` (optional), `path` (optional, new docs only), `dry_run` (false) | JSON `{ok, id, path, etag, created}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
 
@@ -92,7 +92,10 @@ curl -s localhost:8117/mcp -H 'content-type: application/json' \
 
 Remote MCP clients take `{ "url": "http://host:8117/mcp" }`. REST stays available for scripts:
 `/search?q=&tags=&domain=&limit=`, `/show?id=&max_chars=`, `/list`, `/gaps`, `/stats`, `/health`, `/doctor`,
-`/pruned`, and token-gated `POST /put`, `POST /delete`.
+`/pruned`, `/docs` (raw `{relative path: markdown}` export), and token-gated `POST /put`, `POST /delete`,
+`POST /feedback`. REST compatibility aliases: `/search` also returns `total`; `/health` reports
+`relax: true`/`meta_aware: true`; `/gaps` includes window/search/distinct/zero-result totals; `/doctor` includes
+`ok`, `issues`, `issue_count`, `docs`, `domains` and `queries_logged` alongside `problems`.
 
 ## Writes over MCP
 
@@ -102,6 +105,10 @@ Remote MCP clients take `{ "url": "http://host:8117/mcp" }`. REST stays availabl
   The token file is the expected secret, not an automatic authorization; without `KB_TOKEN`, `kb_put` returns 403.
 - HTTP: header `X-KB-Token` (or `Authorization: Bearer …`) on the `POST /mcp` request; `--token` only supplies a
   server-side fallback for tool calls.
+
+`POST /feedback` accepts a JSON object and requires the request header token (not the `--token` fallback); it
+appends the record with `ts` and `client` to `_meta/feedback.jsonl`. `GET /docs` is read-only and open like the
+other read routes.
 
 `kb_show` includes the current document `etag`; pass it as `kb_put.etag` (or `POST /put` `etag` / `If-Match`) to
 reject a stale update with 409. Omit it to preserve the legacy last-writer-wins behavior.

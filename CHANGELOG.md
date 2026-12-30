@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.2.0 — 2026-12-30
+
+### Added
+
+- **One-service migration surface** for deployments replacing a separate legacy REST KB service:
+  - `GET /docs` returns `{relative path: raw markdown}` for every indexed document (skipping reserved/unreadable
+    paths), so clients that rebuild their view from the corpus can drop their old service.
+  - `POST /feedback` is token-gated and appends JSON records to `_meta/feedback.jsonl` with `ts`/`client`
+    metadata (the legacy usefulness log).
+  - Compatibility fields on existing routes: `/search` adds `total`; `/gaps` adds `window_days`, `searches`,
+    `distinct`, `zero_result`; `/doctor` adds `ok`, `issues`, `issue_count`, `docs`, `domains`, `queries_logged`;
+    `/health` adds `relax: true` and `meta_aware: true`. `kb_gaps`'s structured result/schema carries the new
+    gap fields too.
+- **Query-log retention:** `gaps()` now reads the rotated `queries.jsonl.1` file as well as the active log, so a
+  rotation does not drop part of the gap window; the cache key tracks both files.
+- **HTTP hardening:** request socket timeout (30 s), static security headers (`X-Content-Type-Options`,
+  `Referrer-Policy`, `X-Frame-Options`, CSP), and `HEAD` support for `GET` routes (same headers/content-length,
+  no body).
+- **Windows-friendly index replacement:** idle pooled readers are invalidated before `os.replace` and a
+  `PermissionError` from a transient reader handle is retried (5 × 50 ms) before falling back to the error.
+
+### Fixed
+
+- **JSON-RPC notification conformance:** request methods sent without an `id` now produce no response on stdio
+  and HTTP (202); explicit `id: null` still behaves as a request. Invalid batch entries (non-objects) return
+  `-32600` with `id: null` instead of being silently dropped, and an empty batch is rejected as invalid request.
+- **Conditional HTTP writes:** an explicit empty payload `etag` no longer falls through to the `If-Match` header
+  (`etag` now uses `None` as the only "not supplied" sentinel); JSON `null`/omitted still falls back to
+  `If-Match`.
+
+### Tests and documentation
+
+- Added 11 regression tests in `tests/test_consolidation_20261230.py` (**198 tests total, 100 % statement + 100 %
+  branch coverage**); updated the stdio batch-loop expectation to assert the new `-32600` reply.
+- Added `docs/CONSOLIDATION-2026-12-30.md` with the client compatibility contract, rollout/rollback checklist and
+  verification results; updated architecture, MCP, operations, production, security and use-case notes.
+
 ## 1.1.3 — 2026-12-30
 
 ### Security

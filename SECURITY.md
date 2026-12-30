@@ -15,15 +15,16 @@ Supported releases: only the latest **1.x** line receives security fixes.
 ## Threat model and guarantees
 
 - **Reads are open by design.** The CLI, stdio MCP bridge, HTTP REST/MCP endpoints and dashboard read the configured
-  tree without authentication; `/health`, `/stats`, `/overview` and `/doctor` expose metadata and diagnostics. Bind
+  tree without authentication; `/health`, `/stats`, `/overview`, `/doctor` and `/docs` (raw Markdown export) expose
+  content and metadata to any reader. Bind
   HTTP to `127.0.0.1` (the default) or put it behind authenticated TLS/reverse proxy on a private network. Do not
   expose it to the internet as-is.
-- **Writes require a token.** `put`/`delete` and `kb_put` require the token from `<root>/_meta/token` (or a provided
+- **Writes require a token.** `put`/`delete`, `/feedback`, and `kb_put` require the token from `<root>/_meta/token` (or a provided
   matching token). Create the file with mode `0600`; do not commit it to the Markdown tree or expose it in logs.
   Token comparison is constant-time. `--token`/`KB_TOKEN` are server-side fallbacks for MCP `kb_put`; REST `/put`
-  and `/delete` use the request header.
+  and `/delete` use the request header, and `/feedback` requires the request header.
 - **No MCP delete tool.** Deletion is an operator CLI/REST action and is appended to `_meta/pruned.jsonl` (reason and
-  path included). Treat the query log and prune log as possibly sensitive operational telemetry.
+  path included). Treat the query log, feedback log and prune log as possibly sensitive operational telemetry.
 - **Path rules.** IDs and new-document paths are validated; writes use atomic temp+fsync+replace; symlink-resolved
   targets must stay inside `KB_ROOT`. Read-side symlinked Markdown files resolving outside the root are skipped.
   Reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`, `_raw/`, `__pycache__/`) are never indexed and cannot
@@ -33,7 +34,9 @@ Supported releases: only the latest **1.x** line receives security fixes.
 - **SQLite is a local derived cache.** The index is rebuilt/incrementally updated with a file lock (POSIX `flock`,
   Windows `msvcrt` byte-range lock). Writes to Markdown from external processes are not coordinated; designate a
   single writer. Within one process, `put`/`delete` and conditional ETag checks are serialized through reindex;
-  cross-process writers are still last-writer-wins. Keep backups of Markdown, not merely the index.
+  cross-process writers are still last-writer-wins. Keep backups of Markdown, not merely the index. HTTP requests
+  have a 30-second socket timeout and static security headers (nosniff, no-referrer, frame deny, CSP); these are
+  defence-in-depth, not a substitute for network controls.
 
 ## Known limitations
 

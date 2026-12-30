@@ -2,7 +2,8 @@
 
 ## Daily loop
 
-1. Agents search before researching; every query is appended to `<root>/_meta/queries.jsonl`.
+1. Agents search before researching; every query is appended to `<root>/_meta/queries.jsonl` (and the previous
+   file remains as `queries.jsonl.1` after rotation).
 2. `kb-scout gaps --days 7` (or `GET /gaps`, `kb_gaps`) lists queries with **zero hits** — that is the documentation
    backlog, ranked by how often they were asked.
 3. Write or fix the missing docs (markdown + frontmatter `id:`).
@@ -45,6 +46,10 @@ Measured on an Apple-silicon laptop with a benchmark KB of ~300 documents:
 | lazy staleness check | one `stat` per document, ≤ every 30 s |
 
 The index is disposable: deleting `_meta/index.db` costs one rebuild and loses nothing.
+
+`GET /docs` returns `{relative path: raw markdown}` for scripts or legacy clients that read the whole corpus
+instead of using search; reserved and unreadable files are omitted. `POST /feedback` (token-gated) appends
+usefulness records to `_meta/feedback.jsonl` for compatibility with older `kb` clients; it is not read by search.
 
 ## Troubleshooting
 
