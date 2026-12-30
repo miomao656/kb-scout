@@ -32,11 +32,12 @@ Supported releases: only the latest **1.x** line receives security fixes.
 - **Secrets in documents are not automatically redacted.** `doctor` and the secret-like-line heuristic are best-effort
   diagnostics, not a guarantee; never store secrets in KB documents. Reference a secret-manager path instead.
 - **SQLite is a local derived cache.** The index is rebuilt/incrementally updated with a file lock (POSIX `flock`,
-  Windows `msvcrt` byte-range lock). Writes to Markdown from external processes are not coordinated; designate a
-  single writer. Within one process, `put`/`delete` and conditional ETag checks are serialized through reindex;
-  cross-process writers are still last-writer-wins. Keep backups of Markdown, not merely the index. HTTP requests
-  have a 30-second socket timeout and static security headers (nosniff, no-referrer, frame deny, CSP); these are
-  defence-in-depth, not a substitute for network controls.
+  Windows `msvcrt` byte-range lock). `put`/`delete` and conditional ETag checks are serialized within a process and
+  through `<index>.write.lock` across processes sharing the same index path; writers using separate indexes over a
+  shared Markdown tree (or external editors) are still not coordinated, so designate a single writer host. Keep
+  backups of Markdown, not merely the index. HTTP requests have a 30-second socket timeout and static security
+  headers (nosniff, no-referrer, frame deny, strict CSP without `'unsafe-inline'`); these are defence-in-depth, not a
+  substitute for network controls.
 
 ## Known limitations
 

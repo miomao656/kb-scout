@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **198 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **202 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -95,7 +95,7 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U46 | Library embedding (`KB` in-process) | `kb_scout.KB` | `test_uc_*` (every core test uses the class directly) |
 | U47 | Read-side symlinks cannot expose Markdown outside the root | `_iter_paths`/`_find` resolved-path guard | `test_symlink_reads_stay_inside_root` |
 | U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing closes on body errors | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive`, `test_http_keepalive_and_body_error_close_behavior` |
-| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409, including concurrent writers; explicit empty payload etag does not fall back to `If-Match`; writes are atomic UTF-8 | `KB.put`/`show`, `_write_lock`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields`, `test_conditional_put_is_serialized`, `test_put_empty_payload_etag_does_not_fall_back_to_if_match` |
+| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409, including concurrent threads and processes sharing an index; explicit empty payload etag does not fall back to `If-Match`; writes are atomic UTF-8 and fsync the parent directory | `KB.put`/`show`, `_write_lock`, `<index>.write.lock`, `_fsync_dir`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields`, `test_conditional_put_is_serialized`, `test_conditional_put_is_serialized_across_kb_instances`, `test_atomic_write_fsyncs_parent_directory`, `test_fsync_dir_handles_missing_and_unsupported`, `test_put_empty_payload_etag_does_not_fall_back_to_if_match` |
 | U50 | Cross-process index serialization, keywords indexing, bounded query logging | `_file_lock`, `reindex`, `_log_query` | `test_keywords_are_searchable`, `test_query_log_is_bounded` |
 | U51 | Modern MCP `2026-07-28` discovery/stateless tools while legacy initialize clients still work | `protocol.py`, shared `stdio` handler, HTTP header validation | `test_modern_protocol_discovery_and_stateless_tools`, `test_http_modern_protocol_header_and_result_type` |
 | U52 | `GET /show max_chars`, PUT status codes, malformed-field and log-record robustness | `http.py`, `core.gaps/pruned` | `test_http_show_max_chars_and_write_statuses`, `test_gaps_and_pruned_ignore_non_object_json`, `test_put_io_errors_are_returned` |
@@ -130,8 +130,11 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U81 | Legacy-compatible read fields: `/search.total`, `/health.relax/meta_aware`, `/gaps` window/total counters, `/doctor` summary fields | `http.Handler`, `KB.gaps` | `test_legacy_compatibility_fields` |
 | U82 | Token-gated feedback log (`POST /feedback` → `_meta/feedback.jsonl`) compatible with old `kb` clients | `KB.record_feedback`, `/feedback` | `test_feedback_endpoint_requires_token_and_appends`, `test_record_feedback_validation_and_io_error` |
 | U83 | Query-log rotation does not drop gaps: `gaps()` reads active + `.1` log and cache keys both files | `KB.gaps`, `KB._rotate` | `test_gaps_reads_rotated_query_log_and_invalidates` |
-| U84 | HTTP requests have a 30 s timeout, security headers and `HEAD` support | `http.Handler` | `test_http_head_timeout_and_security_headers` |
+| U84 | HTTP requests have a 30 s timeout, security headers, a strict CSP (no `unsafe-inline`; dashboard CSS/JS served from `/assets/`) and `HEAD` support | `http.Handler`, `dashboard` assets | `test_http_head_timeout_and_security_headers`, `test_dashboard_assets_strict_csp_and_304` |
 | U85 | Full index replacement closes idle readers and retries `PermissionError` (Windows-style sharing violation) | `KB.reindex` | `test_reindex_retries_permission_error_and_cleans_up` |
+| U86 | Conditional writes from different `KB` instances/processes sharing an index are serialized through `<index>.write.lock`; reindex keeps `<index>.lock` | `_lock_file`, `_file_lock`, `_write_file_lock` | `test_conditional_put_is_serialized_across_kb_instances` |
+| U87 | Dashboard has no inline scripts/styles or `style=` attributes; CSS/JS assets support ETag/304 and the CSP is `'self'` only | `dashboard.CSS/JS/HTML`, `/assets/*` | `test_dashboard_assets_strict_csp_and_304`, `test_dashboard_and_read_endpoints` |
+| U88 | Markdown replace is followed by best-effort parent-directory fsync (graceful when directory fsync is unsupported) | `_atomic_write`, `_fsync_dir` | `test_atomic_write_fsyncs_parent_directory`, `test_fsync_dir_handles_missing_and_unsupported` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

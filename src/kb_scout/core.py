@@ -65,6 +65,20 @@ def _fts5_ready() -> bool:
         return False
 
 
+def _fsync_dir(path: pathlib.Path) -> None:
+    """Best-effort fsync of a directory after an atomic replace (POSIX; no-op where unsupported)."""
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 class _PooledConnection:
     """Connection proxy returned to the KB read pool on close instead of closing SQLite."""
 
@@ -279,6 +293,7 @@ class KB:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, path)
+            _fsync_dir(path.parent)
         finally:
             with contextlib.suppress(OSError):
                 tmp.unlink()
@@ -286,7 +301,7 @@ class KB:
     def put(self, text: str, token: str | None = None, etag: str | None = None,
             path: str | None = None, dry_run: bool = False) -> dict:
         """Create/update one document. Requires the write token when one is configured."""
-        with self._write_lock:
+        with self._write_lock, self._write_file_lock():
             return self._put_locked(text, token, etag, path, dry_run)
 
     def _put_locked(self, text: str, token: str | None, etag: str | None,
@@ -355,7 +370,7 @@ class KB:
         Every deletion is audited to `<root>/_meta/pruned.jsonl` (id, path, reason, ts) —
         the trace that makes a wrong delete recoverable from backups.
         """
-        with self._write_lock:
+        with self._write_lock, self._write_file_lock():
             return self._delete_locked(doc_id, token, reason)
 
     def _delete_locked(self, doc_id: str, token: str | None, reason: str) -> dict:
@@ -489,9 +504,8 @@ class KB:
                 conn.close()
 
     @contextlib.contextmanager
-    def _file_lock(self):
-        """Serialize index rebuilds across processes sharing the same index path."""
-        lock_path = self.index_path.with_name(self.index_path.name + ".lock")
+    def _lock_file(self, lock_path: pathlib.Path):
+        """Acquire an advisory cross-process lock on `lock_path` (flock / msvcrt)."""
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
@@ -511,6 +525,18 @@ class KB:
                     os.lseek(fd, 0, os.SEEK_SET)
                     msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
             os.close(fd)
+
+    @contextlib.contextmanager
+    def _file_lock(self):
+        """Serialize index rebuilds across processes sharing the same index path."""
+        with self._lock_file(self.index_path.with_name(self.index_path.name + ".lock")):
+            yield
+
+    @contextlib.contextmanager
+    def _write_file_lock(self):
+        """Serialize compare-and-write + reindex across processes sharing the same index."""
+        with self._lock_file(self.index_path.with_name(self.index_path.name + ".write.lock")):
+            yield
 
     def reindex(self, force: bool = True) -> bool:
         """Rebuild atomically when the tree changed. Returns True when rewritten."""

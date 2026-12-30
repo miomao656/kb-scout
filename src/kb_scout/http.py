@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .core import KB
-from .dashboard import DASHBOARD_HTML
+from .dashboard import DASHBOARD_CSS, DASHBOARD_HTML, DASHBOARD_JS
 from .protocol import is_modern, modern_version, rpc_error
 from .stdio import handle as handle_rpc
 from .tools import TOOLS, truncate_body
@@ -21,7 +21,7 @@ SECURITY_HEADERS = (
     ("Referrer-Policy", "no-referrer"),
     ("X-Frame-Options", "DENY"),
     ("Content-Security-Policy",
-     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+     "default-src 'self'; style-src 'self'; script-src 'self'; "
      "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
 )
 
@@ -153,6 +153,12 @@ def make_handler(kb: KB, token: str | None = None):
             one = lambda k, d=None: (q.get(k) or [d])[0]  # noqa: E731
             if u.path in ("/", "/ui"):
                 return self._send(200, DASHBOARD_HTML.encode(), "text/html; charset=utf-8",
+                                  cache_control="no-cache")
+            if u.path == "/assets/dashboard.css":
+                return self._send(200, DASHBOARD_CSS.encode(), "text/css; charset=utf-8",
+                                  cache_control="no-cache")
+            if u.path == "/assets/dashboard.js":
+                return self._send(200, DASHBOARD_JS.encode(), "application/javascript; charset=utf-8",
                                   cache_control="no-cache")
             if u.path == "/overview":
                 stats = kb.stats()

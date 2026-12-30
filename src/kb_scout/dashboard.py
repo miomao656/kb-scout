@@ -1,20 +1,15 @@
-"""Browser dashboard for a running kb-scout server — one self-contained HTML page.
+"""Browser dashboard for a running kb-scout server — HTML + external CSS/JS assets.
 
 No build step, no CDN, no framework: the page talks to the same REST endpoints the
 CLI uses (``/stats``, ``/list``, ``/search``, ``/show``, ``/gaps``, ``/doctor``,
-``/pruned``, ``/delete``). Write actions need a token, entered once per browser
-session and kept in ``sessionStorage``; without one the dashboard is read-only.
+``/pruned``, ``/delete``). Assets are served from ``/assets/dashboard.{css,js}`` so the
+CSP does not need inline-script/style exceptions. Write actions need a token, entered
+once per browser session and kept in ``sessionStorage``; without one the dashboard is
+read-only.
 """
 from __future__ import annotations
 
-DASHBOARD_HTML = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
-<title>kb-scout</title>
-<style>
+DASHBOARD_CSS = """
   :root {
     --bg: #131417; --surface: #1a1c20; --raised: #202329;
     --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
@@ -127,97 +122,18 @@ DASHBOARD_HTML = """<!doctype html>
   .dialog textarea { width: 100%; min-height: 56px; resize: vertical; }
   .dialog .foot .grow { flex: 1; }
   .msg { font-size: 12px; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="brand"><span class="dot" id="idx-dot"></span>kb-scout</div>
-    <div class="meta" id="root-meta">—</div>
-    <div class="grow"></div>
-    <div class="token-box">
-      <input type="password" id="token" placeholder="write token" autocomplete="off"
-             title="Sent as X-KB-Token with delete. Kept in sessionStorage only.">
-      <button class="ghost" id="refresh" title="Reload all panels">Refresh</button>
-    </div>
-  </header>
+.hidden { display: none !important; }
+.table-wrap { overflow-x: auto; }
+.dialog.narrow { max-width: 520px; }
+button.danger-solid { background: var(--danger); border-color: var(--danger); color: #1a1010; }
+button.danger-solid:hover { background: #e3a0a0; }
+td.actions { text-align: right; white-space: nowrap; }
+.panel h2.subhead { margin: 4px 0 8px; }
+.panel h2.subhead.spaced { margin-top: 16px; }
 
-  <div class="controls">
-    <div class="search"><input type="search" id="q" placeholder="Search documents"></div>
-    <label>Domain <select id="f-domain"><option value="">all</option></select></label>
-    <label>Tag <select id="f-tag"><option value="">all</option></select></label>
-    <label>Limit <select id="limit">
-      <option>10</option><option selected>25</option><option>50</option><option>100</option>
-    </select></label>
-    <label>Gaps <select id="gaps-days">
-      <option value="7">7d</option><option value="30" selected>30d</option><option value="90">90d</option>
-    </select></label>
-    <button class="primary" id="do-search">Search</button>
-  </div>
+"""
 
-  <div class="cards" id="cards"></div>
-
-  <div class="grid">
-    <div>
-      <div class="panel" id="search-panel" style="display:none">
-        <h2>Search results <span class="sub" id="search-sub"></span></h2>
-        <div class="hits" id="search-hits"></div>
-      </div>
-      <div class="panel">
-        <h2>Documents <span class="sub" id="docs-sub"></span></h2>
-        <div style="overflow-x:auto"><table>
-          <thead><tr><th>id</th><th>title</th><th>updated</th><th>domain</th><th>tags</th><th></th></tr></thead>
-          <tbody id="docs-body"></tbody>
-        </table></div>
-      </div>
-      <div class="panel">
-        <h2>Domains</h2>
-        <table><tbody id="domains-body"></tbody></table>
-      </div>
-    </div>
-    <div>
-      <div class="panel">
-        <h2>Gaps <span class="sub" id="gaps-sub"></span></h2>
-        <div id="gaps-body"></div>
-      </div>
-      <div class="panel">
-        <h2>Doctor</h2>
-        <div id="doctor-body"></div>
-      </div>
-      <div class="panel">
-        <h2>Recent deletions</h2>
-        <div id="pruned-body"></div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="overlay" id="view-overlay">
-  <div class="dialog">
-    <div class="head"><div class="t" id="view-title"></div>
-      <button class="ghost" id="view-close">Close</button></div>
-    <div class="meta-line" id="view-meta"></div>
-    <div class="body"><pre id="view-body"></pre></div>
-  </div>
-</div>
-
-<div class="overlay" id="del-overlay">
-  <div class="dialog" style="max-width:520px">
-    <div class="head"><div class="t">Delete document</div></div>
-    <div class="meta-line" id="del-id"></div>
-    <div class="body">
-      <textarea id="del-reason" placeholder="Reason (written to the audit log)"></textarea>
-      <div class="msg err" id="del-msg"></div>
-    </div>
-    <div class="foot">
-      <div class="grow"></div>
-      <button class="ghost" id="del-cancel">Cancel</button>
-      <button class="primary" id="del-confirm" style="background:var(--danger);border-color:var(--danger);color:#1a1010">Delete</button>
-    </div>
-  </div>
-</div>
-
-<script>
+DASHBOARD_JS = """
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
@@ -276,7 +192,7 @@ function renderDocs() {
     <td class="mono">${esc(d.updated || "?")}</td>
     <td class="tags">${esc(d.domain)}</td>
     <td class="tags">${esc((d.tags || []).join(", "))}</td>
-    <td style="text-align:right;white-space:nowrap">
+    <td class="actions">
       <button class="ghost" data-view="${esc(d.id)}">View</button>
       <button class="ghost danger" data-del="${esc(d.id)}" ${canDel ? "" : "disabled"}
         title="${canDel ? "Delete" : "Enter the write token first"}">Delete</button>
@@ -293,9 +209,9 @@ function renderDomains() {
 
 async function doSearch() {
   const q = $("q").value.trim();
-  if (!q) { $("search-panel").style.display = "none"; return; }
+  if (!q) { $("search-panel").classList.add("hidden"); return; }
   const { body } = await api(`/search?q=${encodeURIComponent(q)}&limit=${$("limit").value}`);
-  $("search-panel").style.display = "";
+  $("search-panel").classList.remove("hidden");
   $("search-sub").textContent = `${body.n} hit(s)`;
   $("search-hits").innerHTML = (body.hits || []).map(h => `<div class="hit">
     <div class="t" data-view="${esc(h.id)}">${esc(h.title)}</div>
@@ -317,8 +233,8 @@ function renderGaps(body) {
         `<li><span class="c">${c}</span><span class="q">${esc(q)}</span></li>`).join("") + "</ul>"
     : `<div class="empty">${empty}</div>`;
   $("gaps-body").innerHTML =
-    `<h2 style="margin:4px 0 8px">Not documented</h2>` + list(body.misses, "no zero-result queries") +
-    `<h2 style="margin:16px 0 8px">Frequent</h2>` + list(body.frequent, "no queries yet");
+    `<h2 class="subhead">Not documented</h2>` + list(body.misses, "no zero-result queries") +
+    `<h2 class="subhead spaced">Frequent</h2>` + list(body.frequent, "no queries yet");
 }
 
 async function loadDoctor() {
@@ -441,7 +357,107 @@ $("token").addEventListener("input", () => {
 });
 
 loadAll();
-</script>
+"""
+
+DASHBOARD_HTML = """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>kb-scout</title>
+<link rel="stylesheet" href="/assets/dashboard.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><span class="dot" id="idx-dot"></span>kb-scout</div>
+    <div class="meta" id="root-meta">—</div>
+    <div class="grow"></div>
+    <div class="token-box">
+      <input type="password" id="token" placeholder="write token" autocomplete="off"
+             title="Sent as X-KB-Token with delete. Kept in sessionStorage only.">
+      <button class="ghost" id="refresh" title="Reload all panels">Refresh</button>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="search"><input type="search" id="q" placeholder="Search documents"></div>
+    <label>Domain <select id="f-domain"><option value="">all</option></select></label>
+    <label>Tag <select id="f-tag"><option value="">all</option></select></label>
+    <label>Limit <select id="limit">
+      <option>10</option><option selected>25</option><option>50</option><option>100</option>
+    </select></label>
+    <label>Gaps <select id="gaps-days">
+      <option value="7">7d</option><option value="30" selected>30d</option><option value="90">90d</option>
+    </select></label>
+    <button class="primary" id="do-search">Search</button>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="grid">
+    <div>
+      <div class="panel hidden" id="search-panel">
+        <h2>Search results <span class="sub" id="search-sub"></span></h2>
+        <div class="hits" id="search-hits"></div>
+      </div>
+      <div class="panel">
+        <h2>Documents <span class="sub" id="docs-sub"></span></h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>id</th><th>title</th><th>updated</th><th>domain</th><th>tags</th><th></th></tr></thead>
+          <tbody id="docs-body"></tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <h2>Domains</h2>
+        <table><tbody id="domains-body"></tbody></table>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <h2>Gaps <span class="sub" id="gaps-sub"></span></h2>
+        <div id="gaps-body"></div>
+      </div>
+      <div class="panel">
+        <h2>Doctor</h2>
+        <div id="doctor-body"></div>
+      </div>
+      <div class="panel">
+        <h2>Recent deletions</h2>
+        <div id="pruned-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="view-overlay">
+  <div class="dialog">
+    <div class="head"><div class="t" id="view-title"></div>
+      <button class="ghost" id="view-close">Close</button></div>
+    <div class="meta-line" id="view-meta"></div>
+    <div class="body"><pre id="view-body"></pre></div>
+  </div>
+</div>
+
+<div class="overlay" id="del-overlay">
+  <div class="dialog narrow">
+    <div class="head"><div class="t">Delete document</div></div>
+    <div class="meta-line" id="del-id"></div>
+    <div class="body">
+      <textarea id="del-reason" placeholder="Reason (written to the audit log)"></textarea>
+      <div class="msg err" id="del-msg"></div>
+    </div>
+    <div class="foot">
+      <div class="grow"></div>
+      <button class="ghost" id="del-cancel">Cancel</button>
+      <button class="primary danger-solid" id="del-confirm">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/dashboard.js"></script>
 </body>
 </html>
 """

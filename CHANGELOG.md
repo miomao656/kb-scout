@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0 — 2026-12-30
+
+### Added
+
+- **Inter-process write serialization:** a second advisory lock (`<index>.write.lock`) is held by `put`/`delete`
+  across lookup → ETag check → write → reindex, alongside the existing in-process lock. Conditional updates from
+  different `KB` instances/processes sharing an index path now get one 200 and one 409 instead of both succeeding.
+  Reindex keeps using `<index>.lock`; lock order is process → write → index. Writers using separate indexes over a
+  shared tree are still single-writer by policy.
+- **Strict dashboard CSP:** dashboard CSS and JS moved to `/assets/dashboard.css` and `/assets/dashboard.js`;
+  inline style attributes were replaced with classes and `classList` toggles. The CSP no longer allows
+  `'unsafe-inline'` (`style-src 'self'; script-src 'self'`). Assets support ETag/304 and gzip.
+- **Directory fsync after Markdown replace:** `_atomic_write` fsyncs the temp file, atomically replaces the target,
+  then fsyncs the parent directory (best-effort; ignored where unsupported, such as Windows).
+
+### Tests and documentation
+
+- Added 4 regression tests in `tests/test_hardening_20261230.py` (**202 tests total, 100 % statement + 100 % branch
+  coverage**); updated the dashboard smoke assertion for external assets; `node --check` passes on the extracted JS.
+- Added `docs/HARDENING-2026-12-30.md`; updated README, architecture/security/deployment notes, use cases and the
+  consolidation/review follow-up sections.
+
 ## 1.2.0 — 2026-12-30
 
 ### Added

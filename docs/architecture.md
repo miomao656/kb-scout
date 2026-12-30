@@ -68,10 +68,12 @@ cannot be buried behind common ones.
   `flock` or Windows `msvcrt`; a unique temp index is used everywhere). Read-only SQLite connections are reused
   from a bounded pool (`PRAGMA query_only`) with cross-thread reuse enabled (one request checks out a connection at
   a time) and are invalidated on reindex; the HTTP server is threaded, so many agents can read concurrently.
-- `put` and `delete` are serialized per `KB` instance through the write and reindex step. `put` writes UTF-8 through
-  a temp file + fsync + `os.replace`; it can return the current `etag`, and accepts an optional `etag`/`If-Match` to
-  reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins. Cross-process Markdown writers are
-  still not coordinated: designate one writer host.
+- `put` and `delete` are serialized per `KB` instance and through `<index>.write.lock` across processes sharing the
+  same index path, covering lookup → ETag check → write → reindex. `put` writes UTF-8 through a temp file + fsync +
+  `os.replace`, then fsyncs the parent directory (best-effort; ignored where unsupported); it can return the current
+  `etag`, and accepts an optional `etag`/`If-Match` to reject a stale overwrite with 409. Omitting the etag keeps
+  last-writer-wins. Writers using separate indexes over a shared Markdown tree are still not coordinated: designate
+  one writer host or a shared lock path.
 - Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
   rotated/appended line-wise. `gaps()` reads both the active query log and its `.1` rotation, so one rotation does
   not lose the tail of the gap window.
@@ -82,8 +84,9 @@ cannot be buried behind common ones.
   responses. A request-body framing error (bad length, malformed chunking, over the 2 MB cap) closes the connection
   after the 400/413 response, so unread bytes can never be parsed as another request. The dashboard calls
   `GET /overview` once instead of separately scanning through stats/health/list/gaps/doctor/pruned. Requests have a
-  30-second socket timeout, responses carry `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and a CSP,
-  and `HEAD` is supported on all `GET` routes.
+  30-second socket timeout, responses carry `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and a
+  strict CSP (`script-src 'self'; style-src 'self'` — dashboard CSS/JS are served from `/assets/dashboard.{css,js}`,
+  no inline styles), and `HEAD` is supported on all `GET` routes.
 - A full index rebuild invalidates idle pooled readers and replaces the index atomically; on Windows-style sharing
   violations a `PermissionError` from `os.replace()` is retried (5 × 50 ms) before the rebuild fails. The write
   lock serializes `put`/`delete`, and query-log rotation keeps the previous file readable through `gaps()`.

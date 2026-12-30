@@ -75,11 +75,14 @@ small compatibility surfaces, not a new primary workflow; the MCP tools and `/se
   reference query log (backup `_meta/queries.jsonl.bak-20261230-pre-consolidation` kept); the gap report no longer
   lists `kb-scout` as undocumented.
 
-## Remaining ideas
+## Follow-up implemented in 1.3.0 (same day)
 
-- Cross-process write serialization (an inter-process lock around compare-and-write) if more than one writer
-  process ever shares a tree; today the write lock is per process and the docs recommend one writer.
-- Directory fsync after Markdown replace for strict crash durability; the content file itself is fsynced.
-- Optional configurable HTTP timeout/body limit via environment or flags for unusual deployments.
-- Dashboard CSP currently allows inline script/style (the page is a single self-contained file); splitting assets
-  would allow a stricter policy.
+See [HARDENING-2026-12-30.md](HARDENING-2026-12-30.md).
+
+- **Cross-process write serialization:** `put`/`delete` now hold `<index>.write.lock` across the compare-and-write
+  and reindex sequence, so processes sharing an index path cannot both pass the ETag check.
+- **Strict dashboard CSP:** dashboard CSS/JS moved to `/assets/dashboard.css` and `/assets/dashboard.js`; inline
+  style attributes were removed, and the CSP no longer needs `'unsafe-inline'`.
+- **Directory fsync:** Markdown `_atomic_write` now fsyncs the parent directory after `os.replace` (best-effort).
+- **Remaining ideas:** make the 30 s timeout/2 MB body limit configurable; writers using separate indexes over one
+  shared filesystem still need a single writer host or a shared lock path.
