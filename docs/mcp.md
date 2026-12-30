@@ -17,7 +17,8 @@ same on either.
 
 Tool results carry `structuredContent` alongside the text block; every tool also has a `title` and
 `annotations` (`readOnlyHint` for read tools, `destructiveHint` for `kb_put`) and an `outputSchema`. Failures (missing document,
-refused write, invalid arguments) set `isError: true` and include a structured error payload. `initialize`
+refused write, invalid arguments) set `isError: true` and include a structured error payload; argument-validation
+failures return `structuredContent: {"ok": false, "error": "..."}`. `initialize`
 and modern `server/discover` include the same concise `instructions` string telling agents how to search,
 continue long documents, read `kb_gaps`, and use ETag-protected writes.
 
@@ -97,7 +98,8 @@ Remote MCP clients take `{ "url": "http://host:8117/mcp" }`. REST stays availabl
 
 `kb_put` is disabled unless the server can find a token:
 
-- stdio: `KB_TOKEN` environment variable, or `<root>/_meta/token` read by `KB` (no env needed if the file exists).
+- stdio: set `KB_TOKEN` in the spawned server's environment to the token value stored in `<root>/_meta/token`.
+  The token file is the expected secret, not an automatic authorization; without `KB_TOKEN`, `kb_put` returns 403.
 - HTTP: header `X-KB-Token` (or `Authorization: Bearer …`) on the `POST /mcp` request; `--token` only supplies a
   server-side fallback for tool calls.
 

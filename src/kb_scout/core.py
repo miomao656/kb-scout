@@ -42,6 +42,29 @@ _SECRETISH = re.compile(
 )
 
 
+def _text(value: object) -> str:
+    """Return a scalar frontmatter value; non-strings and None become empty."""
+    return value if isinstance(value, str) else ""
+
+
+def _is_doc_rel(rel: pathlib.Path) -> bool:
+    """True when a root-relative path is an indexable document path."""
+    return rel.name != "INDEX.md" and not any(part in SKIP_DIRS for part in rel.parts[:-1])
+
+
+def _fts5_ready() -> bool:
+    """Probe whether this Python's SQLite has the FTS5 module compiled in."""
+    try:
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE VIRTUAL TABLE _fts5_probe USING fts5(x)")
+        finally:
+            db.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
 class _PooledConnection:
     """Connection proxy returned to the KB read pool on close instead of closing SQLite."""
 
@@ -103,6 +126,7 @@ class KB:
         self.reindex_interval = max(0.0, float(reindex_interval))
         self.weights = weights
         self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
         self._check_at = 0.0
         self._built = ""
         self._doctor_cache: tuple[tuple, list[str]] | None = None
@@ -124,7 +148,7 @@ class KB:
             return
         for p in sorted(self.root.rglob("*.md")):
             rel = p.relative_to(self.root)
-            if p.name == "INDEX.md" or any(part in SKIP_DIRS for part in rel.parts[:-1]):
+            if not _is_doc_rel(rel):
                 continue
             try:
                 resolved = p.resolve()
@@ -139,9 +163,9 @@ class KB:
         fm, body = parse(raw)
         rel = p.relative_to(root)
         return {
-            "id": fm.get("id") or p.stem,
-            "title": fm.get("title") or p.stem,
-            "updated": fm.get("updated") or "",
+            "id": _text(fm.get("id")) or p.stem,
+            "title": _text(fm.get("title")) or p.stem,
+            "updated": _text(fm.get("updated")),
             "tags": [t.lower() for t in as_list(fm.get("tags"))],
             "keywords": [k.lower() for k in as_list(fm.get("keywords"))],
             "hosts": [h.lower() for h in as_list(fm.get("hosts"))],
@@ -178,6 +202,12 @@ class KB:
             return None
         p = (self.root / row[0]).resolve()
         if p.is_file() and p.suffix == ".md" and self._inside(p):
+            try:
+                fm, _ = parse(p.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                return None
+            if _text(fm.get("id")) != doc_id:
+                return None
             return p
         return None
 
@@ -185,8 +215,13 @@ class KB:
         """Resolve a document id (frontmatter `id:` or relative path) to a file inside the root."""
         if not doc_id:
             return None
-        candidate = (self.root / doc_id).resolve()
-        if candidate.is_file() and candidate.suffix == ".md" and self._inside(candidate):
+        try:
+            candidate = (self.root / doc_id).resolve()
+        except (OSError, ValueError):
+            return None
+        if (candidate.is_file() and candidate.suffix == ".md"
+                and self._inside(candidate)
+                and _is_doc_rel(candidate.relative_to(self.root))):
             return candidate
         indexed = self._indexed_path(doc_id)
         if indexed is not None:
@@ -200,7 +235,7 @@ class KB:
                 fm, _ = parse(p.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 continue
-            if str(fm.get("id") or "").strip() == doc_id:
+            if _text(fm.get("id")).strip() == doc_id:
                 return p
         return None
 
@@ -241,6 +276,11 @@ class KB:
     def put(self, text: str, token: str | None = None, etag: str | None = None,
             path: str | None = None, dry_run: bool = False) -> dict:
         """Create/update one document. Requires the write token when one is configured."""
+        with self._write_lock:
+            return self._put_locked(text, token, etag, path, dry_run)
+
+    def _put_locked(self, text: str, token: str | None, etag: str | None,
+                    path: str | None, dry_run: bool) -> dict:
         if not self._authorised(token):
             return {"ok": False, "code": 403,
                     "error": "writes disabled (no token file) or bad token"}
@@ -258,7 +298,7 @@ class KB:
         elif path:
             rel = pathlib.Path(str(path))
             if (rel.is_absolute() or ".." in rel.parts or not rel.parts
-                    or rel.suffix != ".md"):
+                    or rel.suffix != ".md" or not _is_doc_rel(rel)):
                 return {"ok": False, "code": 400,
                         "error": "path must be a relative .md path inside the KB root"}
             dest = self.root / rel
@@ -267,8 +307,13 @@ class KB:
                         "error": "a different document already exists at that path"}
         else:
             dest = self.root / f"{doc_id}.md"
-        if not self._inside(dest.resolve()):
+        try:
+            dest_rel = dest.resolve().relative_to(self.root)
+        except (OSError, ValueError):
             return {"ok": False, "code": 400, "error": "path escapes the KB root"}
+        if not _is_doc_rel(dest_rel):
+            return {"ok": False, "code": 400,
+                    "error": "path is reserved (INDEX.md, _meta/, _sources/, .git/, _raw/, __pycache__/)"}
         current = None
         if existing is not None:
             try:
@@ -300,6 +345,10 @@ class KB:
         Every deletion is audited to `<root>/_meta/pruned.jsonl` (id, path, reason, ts) —
         the trace that makes a wrong delete recoverable from backups.
         """
+        with self._write_lock:
+            return self._delete_locked(doc_id, token, reason)
+
+    def _delete_locked(self, doc_id: str, token: str | None, reason: str) -> dict:
         if not self._authorised(token):
             return {"ok": False, "code": 403, "error": "writes disabled (no token file) or bad token"}
         p = self._find(doc_id)
@@ -358,9 +407,9 @@ class KB:
     def _authorised(self, token: str | None) -> bool:
         try:
             want = self.token_file.read_text(encoding="utf-8").strip()
-        except OSError:
+        except (OSError, UnicodeError):
             return False
-        return bool(want and token and hmac.compare_digest(token, want))
+        return bool(want and token and hmac.compare_digest(token.encode("utf-8"), want.encode("utf-8")))
 
     # ---------------------------------------------------------------- index
     def _signature(self) -> str:
@@ -385,7 +434,7 @@ class KB:
                     del self._db_pool[i]
                     break
         if db is None:
-            db = sqlite3.connect(path, timeout=5.0)
+            db = sqlite3.connect(path, timeout=5.0, check_same_thread=False)
             db.execute("PRAGMA query_only=1")
         return _PooledConnection(db, key, self)
 
@@ -543,6 +592,8 @@ class KB:
                     newdocs[rel] = self._doc(p, raw, self.root)
                 except OSError:
                     continue
+            if len(newdocs) != len(changed):
+                return None
             if not removed and not newdocs:
                 return None
             ids = [old[path][0] for path in current
@@ -732,7 +783,7 @@ class KB:
             snippets = self._snippets([h["id"] for h in window], match_expr)
             for hit in window:
                 hit["snippet"] = snippets.get(hit["id"], "")
-        next_offset = offset + len(window) if offset + len(window) < n else None
+        next_offset = offset + len(window) if window and offset + len(window) < n else None
         out = {"query": query, "hits": window, "n": n, "returned": len(window),
                "offset": offset, "next_offset": next_offset, "relaxed": relaxed}
         if log:
@@ -986,7 +1037,7 @@ class KB:
     def _write_enabled(self) -> bool:
         try:
             return bool(self.token_file.read_text(encoding="utf-8").strip())
-        except OSError:
+        except (OSError, UnicodeError):
             return False
 
     @staticmethod
@@ -1004,6 +1055,8 @@ class KB:
             if self._doctor_cache is not None and self._doctor_cache[0] == key:
                 return list(self._doctor_cache[1])
         problems = []
+        if not _fts5_ready():
+            problems.append("SQLite FTS5 is unavailable; search and indexing cannot work")
         seen: dict[str, str] = {}
         for d in self.load():
             if not _ID_OK.match(d["id"]):

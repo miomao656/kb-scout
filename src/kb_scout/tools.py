@@ -190,6 +190,9 @@ def execute(kb: KB, name: str, args: dict, token: str | None = None):
     if not isinstance(args, dict):
         raise ValueError("arguments must be an object")
     if name == "kb_search":
+        query = args.get("query", "")
+        if not isinstance(query, str):
+            raise ValueError("query must be a string")
         limit = max(0, min(MAX_SEARCH_LIMIT, _int(args.get("limit", 8), 8)))
         offset = max(0, _int(args.get("offset", 0), 0))
         tags = args.get("tags")
@@ -205,14 +208,14 @@ def execute(kb: KB, name: str, args: dict, token: str | None = None):
         relax = args.get("relax", True)
         if not isinstance(relax, bool):
             raise ValueError("relax must be a boolean")
-        out = kb.search(args.get("query", ""), limit=limit, tags=tags, domain=domain,
+        out = kb.search(query, limit=limit, tags=tags, domain=domain,
                         host=host, offset=offset, relax=relax)
         out["limit"] = limit
         return json.dumps(out, ensure_ascii=False), out, False
     if name == "kb_show":
-        doc = kb.show(str(args.get("id", "")))
+        ident = str(args.get("id", ""))
+        doc = kb.show(ident)
         if not doc:
-            ident = args.get("id")
             payload = {"ok": False, "code": 404, "error": "not found", "id": ident}
             return f"not found: {ident}", payload, True
         limit = max(0, _int(args.get("max_chars", 0), 0))
@@ -229,7 +232,13 @@ def execute(kb: KB, name: str, args: dict, token: str | None = None):
     if name == "kb_list":
         limit = min(LIST_CAP, max(1, _int(args.get("limit", DEFAULT_LIST_LIMIT), DEFAULT_LIST_LIMIT)))
         offset = max(0, _int(args.get("offset", 0), 0))
-        docs = kb.list(tag=args.get("tag"), domain=args.get("domain"))
+        tag = args.get("tag")
+        domain = args.get("domain")
+        if tag is not None and not isinstance(tag, str):
+            raise ValueError("tag must be a string")
+        if domain is not None and not isinstance(domain, str):
+            raise ValueError("domain must be a string")
+        docs = kb.list(tag=tag, domain=domain)
         window = docs[offset:offset + limit]
         payload = {"docs": window, "total": len(docs), "count": len(window), "offset": offset,
                    "next_offset": offset + len(window) if offset + len(window) < len(docs) else None}

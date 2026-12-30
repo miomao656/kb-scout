@@ -116,7 +116,8 @@ def _tool_result(kb: KB, params: dict, token: str | None) -> dict:
             result["structuredContent"] = structured
         return result
     except Exception as exc:  # keep the session alive on tool errors
-        return {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+        return {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True,
+                "structuredContent": {"ok": False, "error": str(exc)}}
 
 
 def _resource_listing(kb: KB) -> dict:

@@ -26,12 +26,14 @@ Supported releases: only the latest **1.x** line receives security fixes.
   path included). Treat the query log and prune log as possibly sensitive operational telemetry.
 - **Path rules.** IDs and new-document paths are validated; writes use atomic temp+fsync+replace; symlink-resolved
   targets must stay inside `KB_ROOT`. Read-side symlinked Markdown files resolving outside the root are skipped.
-  `KB_ROOT` itself is resolved on startup.
+  Reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`, `_raw/`, `__pycache__/`) are never indexed and cannot
+  be read, written or deleted as documents. `KB_ROOT` itself is resolved on startup.
 - **Secrets in documents are not automatically redacted.** `doctor` and the secret-like-line heuristic are best-effort
   diagnostics, not a guarantee; never store secrets in KB documents. Reference a secret-manager path instead.
 - **SQLite is a local derived cache.** The index is rebuilt/incrementally updated with a file lock (POSIX `flock`,
   Windows `msvcrt` byte-range lock). Writes to Markdown from external processes are not coordinated; designate a
-  single writer. Keep backups of Markdown, not merely the index.
+  single writer. Within one process, `put`/`delete` and conditional ETag checks are serialized through reindex;
+  cross-process writers are still last-writer-wins. Keep backups of Markdown, not merely the index.
 
 ## Known limitations
 

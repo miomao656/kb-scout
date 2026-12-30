@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.1.3 — 2026-12-30
+
+### Security
+
+- Reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`, `_raw/`, `__pycache__/`) are now enforced
+  consistently: they were already excluded from indexing, but `show`/`delete` could still resolve them by
+  relative path, and `put` could write into them or overwrite `INDEX.md` via an `INDEX` id. `show`/`delete`/
+  `put` now reject them; malformed ids such as embedded NUL bytes resolve to not-found instead of raising.
+- `_indexed_path` re-checks the current frontmatter id before trusting an index `id → path` mapping, so an
+  externally edited id cannot make `show`/`put`/`delete` target the wrong file during the lazy interval.
+
+### Fixed
+
+- **Concurrent searches returned false zero-result responses.** Pooled SQLite read connections used the
+  `sqlite3` default `check_same_thread=True`; when an HTTP worker reused a connection created by another
+  thread, the resulting `ProgrammingError` was swallowed by `search()` and returned `hits: []` (also polluting
+  `kb_gaps` with fake misses). Read connections now enable cross-thread reuse; each connection is still
+  checked out by one request at a time. Regression: `test_pooled_reads_are_thread_safe`.
+- **ETag check-then-write race.** Two concurrent `put` calls with the same expected `etag` could both pass
+  the check and both succeed. `put`/`delete` are now serialized per `KB` instance through the write and reindex
+  step; the losing conditional writer receives a 409 with the current etag. Cross-process writers remain
+  single-writer by policy.
+- **Malformed scalar frontmatter could disable indexing.** A list-valued `id`, `title` or `updated` broke SQLite
+  binding or `doctor` (`TypeError`); searches then returned nothing until the file was fixed. Non-string
+  scalars now fall back to the filename stem or an empty value.
+- **Unreadable changed file could leave stale index rows.** An incremental update now falls back to a full
+  rebuild (or omission) whenever any changed document cannot be read, instead of committing the new tree
+  signature while retaining old rows.
+- **HTTP keep-alive desync after body errors.** Oversized or malformed request bodies returned 413/400 without
+  consuming the body and left the connection open; the unread bytes could be parsed as a second request.
+  Body-framing errors now close the connection and send `Connection: close`.
+- Search with `limit=0` now reports `next_offset: null` instead of looping on the current offset.
+- `kb_show` not-found structured content uses a string `id`; invalid tool argument types return a structured
+  error payload (`{ok: false, error}`) alongside `isError: true`. Added type validation for `kb_search.query`
+  and `kb_list.tag`/`domain`.
+- `doctor` now probes SQLite FTS5 availability and reports it as a problem when missing (the production guide
+  already promised this).
+- Token comparisons use UTF-8 bytes, and unreadable/non-UTF-8 token files fail closed rather than raising.
+
+### Tests and documentation
+
+- Added 13 regression tests in `tests/test_review_20261230.py` (187 tests total, 100 % statement + branch
+  coverage).
+- Added [docs/REVIEW-2026-12-30.md](docs/REVIEW-2026-12-30.md) with the full findings, edge-case checks and
+  remaining recommendations.
+- Corrected stdio `kb_put` token documentation; removed a nonexistent `purge-backups` reference; development
+  commands now use `uv run --extra dev …`; Makefile coverage gate aligned with CI at 100 %.
+
 ## 1.1.2 — 2026-12-18
 
 ### Fixed

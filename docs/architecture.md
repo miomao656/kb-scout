@@ -22,7 +22,10 @@ markdown tree (your docs, in git if you like)
   `.git/`, `__pycache__/`.
 - Frontmatter is a small YAML subset: `id`, `title`, `updated`, `tags`, `keywords`, `hosts` (scalars or inline/block
   lists). `id` is what agents cite; it may differ from the filename and is resolved by relative path, filename/stem,
-  an index `id → path` lookup, then a frontmatter scan.
+  an index `id → path` lookup, then a frontmatter scan. An index-served `id → path` hit is confirmed against the
+  file's current frontmatter id before it is trusted, so external id edits cannot redirect `show`/`put`/`delete` to
+  the wrong document during the lazy interval. List-valued `id`/`title`/`updated` fall back to the filename stem or
+  an empty value instead of breaking indexing.
 - The body is stored verbatim and indexed column-wise: `title ×10`, `tags ×5`, `hosts ×3`, `body ×1` (frontmatter
   `keywords` are indexed with tags). The tokenizer is `porter unicode61 remove_diacritics 2`, so
   `unslop`/`ümłaut` behave like their plain forms.
@@ -62,17 +65,21 @@ cannot be buried behind common ones.
 
 - One `KB` instance per process; index rebuilds take an in-process lock plus a cross-process file lock (POSIX
   `flock` or Windows `msvcrt`; a unique temp index is used everywhere). Read-only SQLite connections are reused
-  from a bounded thread-safe pool (`PRAGMA query_only`) and invalidated on reindex; the HTTP server is threaded, so
-  many agents can read concurrently.
-- `put` writes UTF-8 through a temp file + fsync + `os.replace`; it can return the current `etag`, and accepts an
-  optional `etag`/`If-Match` to reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins.
+  from a bounded pool (`PRAGMA query_only`) with cross-thread reuse enabled (one request checks out a connection at
+  a time) and are invalidated on reindex; the HTTP server is threaded, so many agents can read concurrently.
+- `put` and `delete` are serialized per `KB` instance through the write and reindex step. `put` writes UTF-8 through
+  a temp file + fsync + `os.replace`; it can return the current `etag`, and accepts an optional `etag`/`If-Match` to
+  reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins. Cross-process Markdown writers are
+  still not coordinated: designate one writer host.
 - Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
   rotated/appended line-wise.
 - Reads degrade quietly: an unreadable document is skipped, a corrupt index yields no hits, until the next successful
-  rebuild.
+  rebuild. If any changed document cannot be read during an incremental update, the update falls back to a full
+  rebuild (which skips unreadable docs) instead of recording a signature that could hide stale index rows.
 - HTTP uses `HTTP/1.1` keep-alive, gzip for larger bodies, and ETag/304/Cache-Control for static dashboard/tool
-  responses. The dashboard calls `GET /overview` once instead of separately scanning through stats/health/list/gaps/
-  doctor/pruned.
+  responses. A request-body framing error (bad length, malformed chunking, over the 2 MB cap) closes the connection
+  after the 400/413 response, so unread bytes can never be parsed as another request. The dashboard calls
+  `GET /overview` once instead of separately scanning through stats/health/list/gaps/doctor/pruned.
 
 ## Security model
 
@@ -82,5 +89,7 @@ cannot be buried behind common ones.
   fallback for the MCP `kb_put` tool over HTTP.
 - Writes cannot escape the root: ids are restricted to `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` and resolved paths
   (including symlinks) must stay inside `KB_ROOT`. Reads skip symlinked `.md` files whose resolved target leaves
-  `KB_ROOT`.
-- `doctor` flags duplicate ids, unsafe ids and lines that look like secrets; deletion is audited to `_meta/pruned.jsonl`.
+  `KB_ROOT`. Reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`, `_raw/`, `__pycache__/`) are excluded from
+  indexing and rejected by `show`/`put`/`delete`, including when addressed by relative path.
+- `doctor` probes SQLite FTS5 availability and flags duplicate ids, unsafe ids and lines that look like secrets;
+  deletion is audited to `_meta/pruned.jsonl`.

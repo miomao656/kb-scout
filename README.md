@@ -35,15 +35,16 @@ kb-scout --root ~/kb serve --port 8117      # MCP + REST + dashboard
 - **Modern MCP** — dual-era support: `server/discover` and stateless `2026-07-28` requests, plus legacy
   `initialize` clients (`2025-06-18`, `2025-03-26`, `2024-11-05`).
 - **Curated by evidence** — every query is logged; `kb_gaps` shows the queries that found nothing (your docs backlog).
-- **Safe by default** — reads only; writes need a token file, and every deletion is audited.
-- **Safe concurrent writes** — atomic UTF-8 writes, optional SHA-256 ETags (`etag` / `If-Match`) to reject stale
-  updates with 409, and a cross-process index lock.
+- **Safe by default** — reads only; reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`) are never served,
+  written or deleted as documents; writes need a token file, and every deletion is audited.
+- **Safe concurrent writes** — atomic UTF-8 writes, optional SHA-256 ETags (`etag` / `If-Match`) serialized through
+  the write/reindex path so stale concurrent updates get 409, and a cross-process index lock.
 - **Fast read APIs** — index-backed list/stats/count/frontmatter-id lookup, cached doctor/gaps/pruned,
   a dashboard `/overview` snapshot, HTTP/1.1 keep-alive, gzip and static ETag/304.
 - **Incremental indexing** — edits/puts/deletes update changed docs transactionally using `docstat`
   instead of rebuilding the whole index; a full rebuild remains the explicit/fallback path.
 - **Optional scale optimizations** — deferred snippet computation for the returned search window,
-  a bounded thread-safe SQLite read-connection pool, and opt-in buffered query logging
+  a bounded thread-safe SQLite read-connection pool (safe across HTTP worker threads), and opt-in buffered query logging
   (`--query-log-buffer` / `KB_QUERY_LOG_BUFFER=1`).
 - **Fast** — ~0.08 s rebuild for 300 docs, single-digit-ms HTTP search, no dependencies.
 
@@ -59,7 +60,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.1.2/kb_scout-1.1.2-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.1.3/kb_scout-1.1.3-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -127,6 +128,7 @@ system instead.
 | [docs/operations.md](docs/operations.md) | curation loop, deletion audit, performance, troubleshooting |
 | [docs/production.md](docs/production.md) | production checklist: permissions, exposure, services, backups/upgrades, capacity |
 | [docs/versioning.md](docs/versioning.md) | 1.x API compatibility, deprecation and release policy |
+| [docs/REVIEW-2026-12-30.md](docs/REVIEW-2026-12-30.md) | service review: edge cases, fixed defects and remaining recommendations |
 | [USE-CASES.md](USE-CASES.md) | supported contract: 76 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 | [SECURITY.md](SECURITY.md) | threat model, reporting and exposure guidance |
@@ -139,8 +141,8 @@ The dashboard is read-only until a token is entered. Bind to localhost or put it
 ## Development
 
 ```bash
-uv run pytest --cov=kb_scout --cov-branch  # 174 tests, 100 % statement / 100 % branch (gate 100 %)
-uv run ruff check src tests
+uv run --extra dev python -m pytest --cov=kb_scout --cov-branch  # 187 tests, 100 % statement / 100 % branch (gate 100 %)
+uv run --extra dev python -m ruff check src tests
 bash -n install.sh
 ```
 

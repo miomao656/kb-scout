@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout â€¦`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†’ **174 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` â†’ **187 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -25,7 +25,7 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U1 | Search markdown with ranked results (BM25: title 10Ã—, tags 5Ã—, hosts 3Ã—, body 1Ã—) | `KB.search`, `kb_search`, `GET /search` | `test_uc_search_filters_apply_before_the_result_limit`, `test_health_and_search`, `test_uc_tools_cover_every_tool` |
 | U2 | Filter by tag and/or domain without losing matches behind the 200-row scan cap | `search(tags=, domain=)` SQL filters | `test_uc_search_filters_apply_before_the_result_limit`, `test_uc_http_read_routes` |
 | U3 | Exact hit count past the scan cap | count query when `rows >= 200` | `test_uc_search_reports_exact_count_past_the_scan_limit` |
-| U4 | Empty/blank query is a no-op, not an error | `search` early return | `test_uc_search_empty_query_and_zero_limit` |
+| U4 | Empty/blank query is a no-op, not an error; `limit=0` returns no hits and `next_offset: null` | `search` early return / pagination | `test_uc_search_empty_query_and_zero_limit`, `test_search_limit_zero_next_offset_is_none` |
 | U5 | Read one document in full by frontmatter id, by filename, or by relative path | `KB.show`, `kb_show`, `GET /show`, `kb-scout show` | `test_uc_show_resolves_frontmatter_id_path_and_stem`, `test_uc_cli_read_commands` |
 | U6 | Bound a huge document for an LLM context window | `kb_show {max_chars}`, `GET /show` | `test_uc_tools_cover_every_tool` |
 | U7 | Browse inventory by tag/domain/limit | `KB.list`, `kb_list`, `GET /list` | `test_uc_list_filters_by_tag_and_domain`, `test_uc_http_read_routes` |
@@ -56,7 +56,7 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U22 | Gap report tolerates corrupt/old records and a missing log | `gaps` parsing | `test_uc_gaps_tolerates_corrupt_and_old_records`, `test_uc_pruned_and_gaps_report_unreadable_logs` |
 | U23 | Query log cannot grow forever | `_rotate` at 5 MB | `test_uc_query_log_rotates_and_survives_io_errors` |
 | U24 | KB health for dashboards/CI | `KB.stats`, `kb_stats`, `GET /stats`, `GET /health` | `test_uc_stats_reads_build_time_from_index`, `test_uc_http_read_routes` |
-| U25 | Lint the corpus: duplicate ids, unsafe ids, secret-looking lines | `KB.doctor`, `GET /doctor`, `kb-scout doctor` | `test_uc_doctor_reports_unsafe_ids_duplicates_and_secrets`, `test_uc_doctor_clean_vault_is_silent` |
+| U25 | Lint the corpus: duplicate ids, unsafe ids, secret-looking lines, missing FTS5 support | `KB.doctor`, `GET /doctor`, `kb-scout doctor` | `test_uc_doctor_reports_unsafe_ids_duplicates_and_secrets`, `test_uc_doctor_clean_vault_is_silent`, `test_doctor_reports_missing_fts5` |
 | U26 | Doctor exit code usable in CI | CLI returns 1 on problems | `test_uc_cli_doctor_problems_exit_one` |
 
 ## 4. Index behaviour
@@ -68,7 +68,7 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U29 | Explicit rebuild, incremental or forced | `reindex(force=)`, `kb-scout reindex [--force]` | `test_uc_cli_write_commands_and_audit`, `test_uc_cli_reindex_failure_exit_one` |
 | U30 | Corrupt/unreadable index degrades to empty results, never a crash | error suppression in `search`/`stats` | `test_uc_corrupt_index_is_rebuilt_not_fatal`, `test_uc_search_degrades_on_corrupt_index`, `test_uc_stats_tolerates_corrupt_index` |
 | U31 | One unreadable document is skipped, the rest still serve | `load` OSError guard | `test_uc_unreadable_document_is_skipped`, `test_uc_show_scans_past_unreadable_files` |
-| U32 | Generated files never become documents (`INDEX.md`, `_meta/`, `_sources/`, `.git/`) | `_iter_paths` skip list | `test_uc_index_ignores_meta_index_and_hidden_sources` |
+| U32 | Generated/reserved paths (`INDEX.md`, `_meta/`, `_sources/`, `.git/`, `_raw/`, `__pycache__/`) never become documents and cannot be read, written or deleted as docs | `_is_doc_rel` used by `_iter_paths`, `_find`, `put` | `test_uc_index_ignores_meta_index_and_hidden_sources`, `test_reserved_paths_are_not_readable_writable_or_deletable` |
 
 ## 5. Transports
 
@@ -80,8 +80,8 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U36 | JSON-RPC batches, invalid JSON, unknown methods, tool errors keep the session alive | both transports | `test_uc_stdio_serve_loop`, `test_uc_http_invalid_and_oversized_requests`, `test_uc_stdio_tool_call_and_errors` |
 | U37 | Protocol-version negotiation with clients (`2024-11-05` â€¦ `2025-06-18`) | `protocol.negotiate` | `test_uc_protocol_negotiation_and_empty_listings`, `test_uc_stdio_initialize_tools_and_negotiation` |
 | U38 | Resource/prompt listings answered empty instead of erroring | `protocol.empty_listing` | same |
-| U39 | Chunked request bodies accepted (some MCP clients), malformed chunking is a 400 | `_read_body` | `test_uc_http_chunked_body`, `test_uc_http_chunked_garbage_is_a_bad_request` |
-| U40 | Oversized bodies refused with 413 before buffering | `MAX_BODY` | `test_uc_http_invalid_and_oversized_requests`, `test_uc_http_chunked_oversized_is_413` |
+| U39 | Chunked request bodies accepted (some MCP clients), malformed chunking is a 400 and closes the connection | `_read_body` | `test_uc_http_chunked_body`, `test_uc_http_chunked_garbage_is_a_bad_request`, `test_http_keepalive_and_body_error_close_behavior` |
+| U40 | Oversized bodies refused with 413 before buffering; unread bytes cannot be parsed as a next request | `MAX_BODY`, `_body_error` | `test_uc_http_invalid_and_oversized_requests`, `test_uc_http_chunked_oversized_is_413`, `test_http_keepalive_and_body_error_close_behavior` |
 | U41 | REST write endpoints require the token header; `--token` is only the HTTP-MCP fallback | `_auth`, `default_token` | `test_uc_http_write_endpoints_are_token_gated`, `test_uc_http_mcp_write_uses_server_token` |
 | U42 | Browser dashboard is read-only until a token is entered | `dashboard.py` | `test_health_dashboard_and_unknown_path`, `test_uc_http_read_routes` |
 
@@ -94,14 +94,14 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U45 | CLI usable in scripts: `--json`, exit codes (1 on not-found/doctor/write failure, 2 on bad args) | `cli.py` | `test_uc_cli_read_commands`, `test_uc_cli_write_commands_and_audit`, `test_uc_cli_doctor_problems_exit_one` |
 | U46 | Library embedding (`KB` in-process) | `kb_scout.KB` | `test_uc_*` (every core test uses the class directly) |
 | U47 | Read-side symlinks cannot expose Markdown outside the root | `_iter_paths`/`_find` resolved-path guard | `test_symlink_reads_stay_inside_root` |
-| U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive` |
-| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409; writes are atomic UTF-8 | `KB.put`/`show`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields` |
+| U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing closes on body errors | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive`, `test_http_keepalive_and_body_error_close_behavior` |
+| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409, including concurrent writers; writes are atomic UTF-8 | `KB.put`/`show`, `_write_lock`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields`, `test_conditional_put_is_serialized` |
 | U50 | Cross-process index serialization, keywords indexing, bounded query logging | `_file_lock`, `reindex`, `_log_query` | `test_keywords_are_searchable`, `test_query_log_is_bounded` |
 | U51 | Modern MCP `2026-07-28` discovery/stateless tools while legacy initialize clients still work | `protocol.py`, shared `stdio` handler, HTTP header validation | `test_modern_protocol_discovery_and_stateless_tools`, `test_http_modern_protocol_header_and_result_type` |
 | U52 | `GET /show max_chars`, PUT status codes, malformed-field and log-record robustness | `http.py`, `core.gaps/pruned` | `test_http_show_max_chars_and_write_statuses`, `test_gaps_and_pruned_ignore_non_object_json`, `test_put_io_errors_are_returned` |
 | U53 | Search reports AND/OR relaxation, supports offset pagination, host filter and a bounded limit | `KB.search`, `kb_search` | `test_search_relax_offset_host_and_limit_contract` |
 | U54 | `kb_show` supports offset continuation with total/truncated metadata and structured content | `execute`, `_slice_body` | `test_show_offset_continuation_and_structured_content` |
-| U55 | JSON tools expose structured content, annotations and real error flags; instructions are sent at mount | `tools.execute`, `stdio.handle` | `test_instructions_are_in_initialize_and_modern_discover`, `test_tool_errors_set_is_error_and_structured_content`, `test_tool_annotations_and_argument_validation` |
+| U55 | JSON tools expose structured content, annotations and real error flags; invalid argument types return structured errors; instructions are sent at mount | `tools.execute`, `stdio.handle` | `test_instructions_are_in_initialize_and_modern_discover`, `test_tool_errors_set_is_error_and_structured_content`, `test_tool_annotations_and_argument_validation`, `test_tool_errors_have_structured_content_and_validate_types` |
 | U56 | `kb_list` returns a page object with total/next_offset and bounded default; `kb_gaps` has a limit | `execute` | `test_list_pagination_and_bounds`, `test_gaps_limit_and_stats_write_capability` |
 | U57 | `kb_put` supports safe new-document paths, reports created vs update, and rejects path conflicts | `KB.put`, `execute` | `test_put_path_created_conflict_and_update` |
 | U58 | `kb_stats` exposes write capability without leaking the token | `KB.stats` | `test_gaps_limit_and_stats_write_capability` |
@@ -110,20 +110,22 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` â†
 | U61 | Documents are exposed as `kb://doc/{id}` resources with list, template and read, including modern/legacy transports | `stdio` resource handlers | `test_resources_list_template_read_and_errors`, `test_uc_stdio_initialize_tools_and_negotiation` |
 | U62 | Harness setup helper prints correct DSH/pi/opencode/generic configuration | `harness.render`, CLI `harness` | `test_harness_helper_renders_configs`, `test_cli_harness_command` |
 | U63 | Instructions, SKILL and tool guidance stay consistent on search, continuation, gaps and writes | `INSTRUCTIONS`, `SKILL.md` | `test_guidance_is_consistent_across_instructions_and_skill` |
-| U64 | `list`/count/stats/frontmatter-id `show` are served from the index after reindex, without reading all docs | `KB.list`, `count`, `stats`, `_indexed_path` | `test_index_serves_list_stats_count_and_show_without_loading` |
+| U64 | `list`/count/stats/frontmatter-id `show` are served from the index after reindex; idâ†’path hits are verified against current frontmatter/source | `KB.list`, `count`, `stats`, `_indexed_path` | `test_index_serves_list_stats_count_and_show_without_loading`, `test_stale_indexed_id_is_not_returned`, `test_indexed_id_read_error_falls_back_to_scan` |
 | U65 | Doctor is cached by source signature and invalidates after a document edit | `KB.doctor` | `test_doctor_cache_invalidates_on_document_change` |
 | U66 | Gaps/pruned caches refresh when their logs change | `KB.gaps`, `KB.pruned` | `test_gaps_and_pruned_caches_refresh_when_logs_change` |
 | U67 | Dashboard `/overview` returns one snapshot; HTTP supports gzip and static ETag/304 | `http.Handler` | `test_overview_endpoint_gzip_and_static_etag` |
 | U68 | `/health` uses index count rather than listing documents | `KB.count`, `/health` | `test_health_uses_count` |
-| U69 | Corrupt/old index metadata recovery, invalid metadata and vanished indexed files fall back safely | fallback paths in `core.py` | `test_index_recovery_branches_and_bad_metadata`, `test_indexed_path_missing_file_falls_back` |
+| U69 | Corrupt/old index metadata recovery, invalid metadata, vanished indexed files and unreadable changed files fall back safely | fallback paths in `core.py`, `_try_incremental` | `test_index_recovery_branches_and_bad_metadata`, `test_indexed_path_missing_file_falls_back`, `test_incremental_reindex_falls_back_when_any_changed_file_fails` |
 | U70 | Index schema versioning rebuilds older indexes and preserves list/stats metadata | `INDEX_VERSION`, `docmeta` | `test_index_serves_list_stats_count_and_show_without_loading`, `test_stats_built_after_reindex` |
 | U71 | Incremental reindex updates changed/new/deleted docs without a full load; put/delete use it | `_try_incremental`, `reindex(force=False)` | `test_incremental_edit_add_put_delete_without_load`, `test_reindex_full_still_works_and_updates_docstat` |
 | U72 | Doctor cache key uses the index signature when a usable index exists, with file-signature fallback | `_doctor_key`, `doctor` | `test_doctor_cache_invalidates_on_document_change`, `test_index_recovery_branches_and_bad_metadata` |
-| U73 | SQLite read connections are reused from a bounded pool and invalidated on reindex | `_connect`, `_PooledConnection`, `_bump_read_generation` | `test_read_connections_are_reused_and_invalidated_on_reindex` |
+| U73 | SQLite read connections are reused from a bounded pool, safe across HTTP worker threads, and invalidated on reindex | `_connect`, `_PooledConnection`, `_bump_read_generation` | `test_read_connections_are_reused_and_invalidated_on_reindex`, `test_pooled_reads_are_thread_safe` |
 | U74 | Search computes FTS snippets only for the returned window | `search`, `_snippets` | `test_search_computes_snippets_only_for_returned_window` |
 | U75 | Buffered query logging flushes a batch on timer or explicit flush | `KB._log_query`, `flush_queries` | `test_buffered_query_log_flushes_batch_and_timer` |
 | U76 | Buffered query logging auto-flushes at the batch limit | `KB._log_query` | `test_buffered_query_log_auto_flush_at_batch_limit` |
 | U77 | Modern `2026-07-28` list/read results include required `ttlMs` and `cacheScope` fields | `protocol.cacheable`, `stdio` modern path | `test_modern_cacheable_results_include_ttl_and_scope` |
+| U78 | Malformed list-valued scalar frontmatter never breaks indexing, lookup or doctor | `_text` fallbacks in `_doc` | `test_malformed_frontmatter_scalars_are_coerced` |
+| U79 | Doctor reports missing SQLite FTS5 support instead of leaving search silently empty | `_fts5_ready`, `doctor` | `test_doctor_reports_missing_fts5` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

@@ -4,13 +4,13 @@ install:            ## install the CLI for the current user
 	./install.sh
 
 test:               ## run the suite
-	uv run pytest
+	uv run --extra dev python -m pytest
 
 lint:               ## ruff
-	uv run ruff check src tests
+	uv run --extra dev python -m ruff check src tests
 
 cov:                ## suite + coverage gate
-	uv run pytest --cov=kb_scout --cov-report=term-missing --cov-fail-under=95
+	uv run --extra dev python -m pytest --cov=kb_scout --cov-branch --cov-report=term-missing --cov-fail-under=100
 
 serve:              ## serve this checkout on :8117
 	uv run kb-scout serve

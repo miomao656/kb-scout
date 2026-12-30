@@ -5,7 +5,8 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
 
 ## Supported environment
 
-- Python **3.10–3.14**, standard library only (SQLite must be built with FTS5; `kb-scout doctor` checks the basics).
+- Python **3.10–3.14**, standard library only (SQLite must be built with FTS5; `kb-scout doctor` probes FTS5
+  availability and reports it as a problem when missing).
 - Linux and macOS are the primary targets; Windows uses an `msvcrt` byte-range lock alongside the POSIX `flock`
   path. The index lock coordinates kb-scout processes; external Markdown writers are not coordinated.
 - One authoritative Markdown tree per `KB_ROOT`. Git/file backups are the source-of-truth backup; `_meta/` is derived
@@ -47,8 +48,8 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
      safe; excluding `queries.jsonl`/`pruned.jsonl` loses gap/audit history, not documents.
    - Restore documents/token, run `kb-scout reindex --force` (or simply query) and `kb-scout doctor`; the disposable
      index never needs a backup. Test a restore into a temporary root before relying on it.
-   - Deletions are operator actions via CLI/REST (no MCP delete tool) and are audited in `_meta/pruned.jsonl`;
-     `purge-backups` is CLI-only and deliberately explicit.
+   - Deletions are operator actions via CLI/REST (no MCP delete tool) and are audited in `_meta/pruned.jsonl`.
+     Retain and expire backups according to your own policy.
 6. **Upgrades**
    - Back up Markdown/token; install the new wheel/release; restart the service. Follow `CHANGELOG.md` and
      `docs/versioning.md`; index schema changes rebuild automatically.

@@ -57,6 +57,8 @@ def make_handler(kb: KB, token: str | None = None):
                 body = gzip.compress(body)
                 extra += [("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")]
             self.send_response(code)
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             for key, value in extra:
@@ -74,6 +76,10 @@ def make_handler(kb: KB, token: str | None = None):
                 got = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             return got or None
 
+        def _body_error(self, exc):
+            self.close_connection = True
+            return exc
+
         def _read_body(self) -> bytes:
             """Content-Length or chunked transfer encoding (httpx and some MCP clients send chunked)."""
             if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
@@ -81,33 +87,33 @@ def make_handler(kb: KB, token: str | None = None):
                 while True:
                     line = self.rfile.readline(65536).strip()
                     if not line:
-                        raise ValueError("malformed chunked body")
+                        raise self._body_error(ValueError("malformed chunked body"))
                     try:
                         size = int(line.split(b";")[0], 16)
                     except ValueError as exc:
-                        raise ValueError("malformed chunked body") from exc
+                        raise self._body_error(ValueError("malformed chunked body")) from exc
                     if size < 0:
-                        raise ValueError("malformed chunked body")
+                        raise self._body_error(ValueError("malformed chunked body"))
                     if size == 0:
                         while self.rfile.readline(65536) not in (b"\r\n", b"\n", b""):
                             pass
                         break
                     total += size
                     if total > MAX_BODY:
-                        raise PayloadTooLarge(f"request body over {MAX_BODY} bytes")
+                        raise self._body_error(PayloadTooLarge(f"request body over {MAX_BODY} bytes"))
                     chunk = self.rfile.read(size)
                     if len(chunk) != size or self.rfile.read(2) != b"\r\n":
-                        raise ValueError("malformed chunked body")
+                        raise self._body_error(ValueError("malformed chunked body"))
                     chunks.append(chunk)
                 return b"".join(chunks)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except (TypeError, ValueError) as exc:
-                raise ValueError("invalid Content-Length") from exc
+                raise self._body_error(ValueError("invalid Content-Length")) from exc
             if length < 0:
-                raise ValueError("invalid Content-Length")
+                raise self._body_error(ValueError("invalid Content-Length"))
             if length > MAX_BODY:
-                raise PayloadTooLarge(f"request body over {MAX_BODY} bytes")
+                raise self._body_error(PayloadTooLarge(f"request body over {MAX_BODY} bytes"))
             return self.rfile.read(length)
 
         def _body(self) -> dict | None:
