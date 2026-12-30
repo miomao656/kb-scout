@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.4.0 — 2026-12-30
+
+### Added
+
+- **Configurable HTTP limits:** `kb-scout serve --max-body BYTES` and `--request-timeout SECONDS`, with
+  `KB_HTTP_MAX_BODY` / `KB_HTTP_TIMEOUT` fallbacks (flags win over env; defaults remain 2,000,000 bytes and 30 s).
+  Invalid env values fall back to defaults; non-positive values are rejected with exit code 2. The existing
+  `MAX_BODY`/`REQUEST_TIMEOUT` module defaults remain monkeypatchable for tests.
+- **Configurable shared write-lock path:** `KB(..., write_lock_file=...)`, global `--write-lock-file` and
+  `KB_WRITE_LOCK_FILE`. The default remains `<index>.write.lock`; hosts that write one shared Markdown tree through
+  separate local indexes can point every instance at one shared lock file (where `flock` is reliable) to serialize
+  conditional writes while keeping their indexes local.
+- **Dashboard browser validation** under the strict CSP: the live page loads external CSS/JS, search/view flows and
+  the delete dialog render and work with zero CSP violations or console errors. Details and screenshot path are in
+  `docs/CONFIG-2026-12-30.md`.
+
+### Tests and documentation
+
+- Added 5 tests in `tests/test_config_20261230.py` (**207 tests, 100 % statement + branch coverage**): shared-lock
+  serialization across separate indexes, CLI/env lock-path resolution, custom HTTP limits, CLI/env HTTP limit
+  resolution and validation, and CLI serve argument forwarding.
+- Added `docs/CONFIG-2026-12-30.md`; updated README, deployment/production/architecture/security notes, use cases,
+  and the hardening/consolidation follow-up lists.
+
 ## 1.3.0 — 2026-12-30
 
 ### Added

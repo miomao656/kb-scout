@@ -30,7 +30,35 @@ def build_kb(args) -> KB:
         buffer_flag = os.environ.get("KB_QUERY_LOG_BUFFER", "").lower() in ("1", "true", "yes", "on")
     if buffer_flag:
         kwargs["query_log_buffer"] = True
+    write_lock_file = getattr(args, "write_lock_file", None) or os.environ.get("KB_WRITE_LOCK_FILE")
+    if write_lock_file:
+        kwargs["write_lock_file"] = write_lock_file
     return KB(root, **kwargs)
+
+
+def _serve_limits(args) -> tuple[int | None, float | None]:
+    """Resolve --max-body/--request-timeout with KB_HTTP_MAX_BODY/KB_HTTP_TIMEOUT env fallbacks."""
+    max_body = getattr(args, "max_body", None)
+    if max_body is None:
+        raw_body = os.environ.get("KB_HTTP_MAX_BODY")
+        if raw_body:
+            try:
+                max_body = int(raw_body)
+            except ValueError:
+                max_body = None
+    request_timeout = getattr(args, "request_timeout", None)
+    if request_timeout is None:
+        raw_timeout = os.environ.get("KB_HTTP_TIMEOUT")
+        if raw_timeout:
+            try:
+                request_timeout = float(raw_timeout)
+            except ValueError:
+                request_timeout = None
+    if max_body is not None and max_body <= 0:
+        raise ValueError("max body must be a positive number of bytes")
+    if request_timeout is not None and request_timeout <= 0:
+        raise ValueError("request timeout must be positive seconds")
+    return max_body, request_timeout
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--root", help="documents directory (env KB_ROOT, default ~/.kb)")
     p.add_argument("--index", help="SQLite index path (default <root>/_meta/index.db)")
     p.add_argument("--token-file", help="write token file (writes disabled without one)")
+    p.add_argument("--write-lock-file",
+                   help="shared cross-process write-lock path (env KB_WRITE_LOCK_FILE; default <index>.write.lock)")
     p.add_argument("--reindex-interval", type=float, default=None,
                    help="seconds between lazy staleness checks (env KB_REINDEX_INTERVAL, default 30; "
                         "0 checks every request)")
@@ -86,6 +116,10 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--port", type=int, default=8117)
     sv.add_argument("--token", help="fallback write token for the MCP kb_put tool over HTTP "
                                     "(REST /put always needs the X-KB-Token header; env KB_TOKEN)")
+    sv.add_argument("--max-body", type=int, default=None,
+                    help="max HTTP request body bytes (env KB_HTTP_MAX_BODY, default 2000000)")
+    sv.add_argument("--request-timeout", type=float, default=None,
+                    help="HTTP socket timeout seconds (env KB_HTTP_TIMEOUT, default 30)")
     sv.add_argument("--quiet", action="store_true")
 
     sub.add_parser("mcp")
@@ -171,8 +205,14 @@ def _run(kb: KB, args) -> int:
     if args.cmd == "serve":
         from .http import serve as serve_http
 
+        try:
+            max_body, request_timeout = _serve_limits(args)
+        except ValueError as exc:
+            print(f"kb-scout: {exc}", file=sys.stderr)
+            return 2
         serve_http(kb, bind=args.bind, port=args.port,
-                   token=args.token or os.environ.get("KB_TOKEN") or None, quiet=args.quiet)
+                   token=args.token or os.environ.get("KB_TOKEN") or None, quiet=args.quiet,
+                   max_body=max_body, request_timeout=request_timeout)
         return 0
     if args.cmd == "mcp":
         from .stdio import serve as serve_stdio

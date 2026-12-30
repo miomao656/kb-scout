@@ -9,8 +9,11 @@
 ```
 
 Environment: `KB_ROOT` (default `~/.kb`), `KB_BIND` (`127.0.0.1`), `KB_PORT` (`8117`), `KB_TOKEN` (optional MCP write
-fallback). The installer prints whether lingering is enabled — `sudo loginctl enable-linger $(id -un)` keeps the
-service alive after logout.
+fallback), `KB_WRITE_LOCK_FILE` (shared cross-process write lock; default `<index>.write.lock`),
+`KB_HTTP_MAX_BODY` (request body cap in bytes; default 2,000,000) and `KB_HTTP_TIMEOUT` (socket timeout seconds;
+default 30). `serve` accepts matching `--write-lock-file` (global option), `--max-body` and `--request-timeout`
+flags, which take precedence over environment values. The installer prints whether lingering is enabled —
+`sudo loginctl enable-linger $(id -un)` keeps the service alive after logout.
 
 ## systemd (manual)
 
@@ -38,8 +41,10 @@ WantedBy=default.target
 - **On the machine that owns the documents** (simplest): stdio MCP for local harnesses, HTTP on localhost.
 - **On an always-on box** (NAS/hub): point `KB_ROOT` at the mounted/git-synced docs directory and let all harnesses
   use `http://that-host:8117/mcp` or a local stdio spawn.
-- **One writer per tree.** kb-scout does not coordinate concurrent writers on a shared filesystem; if two hosts mount
-  the same directory, writes can race. Prefer one owner host and read-only replicas.
+- **One writer per tree.** If two hosts mount the same directory with their own indexes, writes can race. Prefer one
+  owner host and read-only replicas; alternatively point every writer's `--write-lock-file`/`KB_WRITE_LOCK_FILE` at
+  one shared lock file on a filesystem where `flock`/`msvcrt` locking is reliable. External editors still bypass the
+  lock.
 
 ## Exposure and auth
 

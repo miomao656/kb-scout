@@ -35,9 +35,10 @@ Supported releases: only the latest **1.x** line receives security fixes.
   Windows `msvcrt` byte-range lock). `put`/`delete` and conditional ETag checks are serialized within a process and
   through `<index>.write.lock` across processes sharing the same index path; writers using separate indexes over a
   shared Markdown tree (or external editors) are still not coordinated, so designate a single writer host. Keep
-  backups of Markdown, not merely the index. HTTP requests have a 30-second socket timeout and static security
-  headers (nosniff, no-referrer, frame deny, strict CSP without `'unsafe-inline'`); these are defence-in-depth, not a
-  substitute for network controls.
+  backups of Markdown, not merely the index. A shared write lock only helps when its filesystem provides reliable
+  `flock`/`msvcrt` semantics; external editors remain uncoordinated. HTTP requests have a configurable socket
+  timeout/body cap (defaults 30 s/2 MB) and static security headers (nosniff, no-referrer, frame deny, strict CSP
+  without `'unsafe-inline'`); these are defence-in-depth, not a substitute for network controls.
 
 ## Known limitations
 

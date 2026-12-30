@@ -50,6 +50,6 @@ The dashboard was a single HTML page with inline CSS/JS and inline `style=` attr
 - **202 tests, 100 % statement + 100 % branch coverage**, ruff clean; four new tests in
   `tests/test_hardening_20261230.py`; JS syntax checked with Node.
 - Clean-venv wheel smoke and reference-deployment checks are recorded in the 1.3.0 release/history evidence.
-- Remaining optional ideas: make the 30 s timeout and 2 MB body cap configurable via flags/env; coordinate
-  cross-host writers that use separate indexes over a shared filesystem through a shared lock file or a single
-  writer host.
+- Follow-up 1.4.0: the 30 s timeout / 2 MB cap are configurable (`--request-timeout`/`--max-body`, env
+  `KB_HTTP_TIMEOUT`/`KB_HTTP_MAX_BODY`), and cross-host writers with separate indexes can share one lock via
+  `--write-lock-file`/`KB_WRITE_LOCK_FILE`; see [CONFIG-2026-12-30.md](CONFIG-2026-12-30.md).

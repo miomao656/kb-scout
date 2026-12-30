@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **202 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_scout --cov-branch` → **207 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -130,9 +130,9 @@ Verification for the whole table: `uv run --extra dev python -m pytest --cov=kb_
 | U81 | Legacy-compatible read fields: `/search.total`, `/health.relax/meta_aware`, `/gaps` window/total counters, `/doctor` summary fields | `http.Handler`, `KB.gaps` | `test_legacy_compatibility_fields` |
 | U82 | Token-gated feedback log (`POST /feedback` → `_meta/feedback.jsonl`) compatible with old `kb` clients | `KB.record_feedback`, `/feedback` | `test_feedback_endpoint_requires_token_and_appends`, `test_record_feedback_validation_and_io_error` |
 | U83 | Query-log rotation does not drop gaps: `gaps()` reads active + `.1` log and cache keys both files | `KB.gaps`, `KB._rotate` | `test_gaps_reads_rotated_query_log_and_invalidates` |
-| U84 | HTTP requests have a 30 s timeout, security headers, a strict CSP (no `unsafe-inline`; dashboard CSS/JS served from `/assets/`) and `HEAD` support | `http.Handler`, `dashboard` assets | `test_http_head_timeout_and_security_headers`, `test_dashboard_assets_strict_csp_and_304` |
+| U84 | HTTP requests have configurable timeout/body cap (flags/env; defaults 30 s/2 MB), security headers, a strict CSP (no `unsafe-inline`; dashboard CSS/JS served from `/assets/`) and `HEAD` support | `http.Handler`, `cli._serve_limits`, `dashboard` assets | `test_http_head_timeout_and_security_headers`, `test_dashboard_assets_strict_csp_and_304`, `test_http_limits_override_defaults`, `test_serve_limits_resolution_and_validation`, `test_cli_serve_passes_limits_and_reports_errors` |
 | U85 | Full index replacement closes idle readers and retries `PermissionError` (Windows-style sharing violation) | `KB.reindex` | `test_reindex_retries_permission_error_and_cleans_up` |
-| U86 | Conditional writes from different `KB` instances/processes sharing an index are serialized through `<index>.write.lock`; reindex keeps `<index>.lock` | `_lock_file`, `_file_lock`, `_write_file_lock` | `test_conditional_put_is_serialized_across_kb_instances` |
+| U86 | Conditional writes from different `KB` instances/processes are serialized through a shared write lock (default `<index>.write.lock`, or `--write-lock-file`/`KB_WRITE_LOCK_FILE` for separate indexes); reindex keeps `<index>.lock` | `_lock_file`, `_file_lock`, `_write_file_lock`, `write_lock_file` | `test_conditional_put_is_serialized_across_kb_instances`, `test_shared_write_lock_file_serializes_separate_indexes`, `test_write_lock_file_default_and_cli_env` |
 | U87 | Dashboard has no inline scripts/styles or `style=` attributes; CSS/JS assets support ETag/304 and the CSP is `'self'` only | `dashboard.CSS/JS/HTML`, `/assets/*` | `test_dashboard_assets_strict_csp_and_304`, `test_dashboard_and_read_endpoints` |
 | U88 | Markdown replace is followed by best-effort parent-directory fsync (graceful when directory fsync is unsupported) | `_atomic_write`, `_fsync_dir` | `test_atomic_write_fsyncs_parent_directory`, `test_fsync_dir_handles_missing_and_unsupported` |
 

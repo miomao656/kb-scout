@@ -84,5 +84,6 @@ See [HARDENING-2026-12-30.md](HARDENING-2026-12-30.md).
 - **Strict dashboard CSP:** dashboard CSS/JS moved to `/assets/dashboard.css` and `/assets/dashboard.js`; inline
   style attributes were removed, and the CSP no longer needs `'unsafe-inline'`.
 - **Directory fsync:** Markdown `_atomic_write` now fsyncs the parent directory after `os.replace` (best-effort).
-- **Remaining ideas:** make the 30 s timeout/2 MB body limit configurable; writers using separate indexes over one
-  shared filesystem still need a single writer host or a shared lock path.
+- **Follow-up 1.4.0:** the 30 s timeout/2 MB body limit are configurable (`--request-timeout`/`--max-body`, env
+  `KB_HTTP_TIMEOUT`/`KB_HTTP_MAX_BODY`), and writers using separate indexes can point at one shared lock path via
+  `--write-lock-file`/`KB_WRITE_LOCK_FILE`; see [CONFIG-2026-12-30.md](CONFIG-2026-12-30.md).

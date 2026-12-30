@@ -30,7 +30,8 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
    - `GET /health` is lightweight (uses the index count when present); monitor it and `/overview` for docs, errors and
      doctor problems. `/overview` is a snapshot and may scan on first use if the index is not built.
    - Run `kb-scout doctor` before releases/backup restores; it flags duplicate/unsafe ids and secret-like lines.
-   - HTTP handlers enforce a 30 s socket timeout, send nosniff/no-referrer/frame-deny and a strict CSP
+   - HTTP handlers enforce a socket timeout (default 30 s; `--request-timeout`/`KB_HTTP_TIMEOUT`), a body cap
+     (default 2,000,000 bytes; `--max-body`/`KB_HTTP_MAX_BODY`), send nosniff/no-referrer/frame-deny and a strict CSP
      (`script-src 'self'; style-src 'self'`; dashboard assets are `/assets/dashboard.{css,js}`) and answer `HEAD`
      for `GET` routes. Keep them behind TLS/reverse proxy for remote exposure; `/docs` returns the full raw corpus
      to any reader, so restrict the bind/firewall accordingly.
@@ -44,8 +45,9 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
    - Do not copy `_meta/index.db` between hosts as truth; copy Markdown and rebuild. Writes are atomic on POSIX
      (file fsync + replace + best-effort parent-directory fsync) and ETag-conditional; use `kb_show.etag` →
      `kb_put.etag` for agent edits. Writers sharing one index path are serialized by `<index>.write.lock`; writers
-     using separate indexes or external editors over one tree are still not coordinated — designate one writer host
-     (read-only replicas are fine).
+     using separate indexes over one tree can share one lock via `--write-lock-file`/`KB_WRITE_LOCK_FILE` (where
+     locking is reliable on the shared filesystem), or otherwise designate one writer host (read-only replicas are
+     fine). External editors are still uncoordinated.
    - Index/lock files (`<index>.lock`, `<index>.write.lock`) and `-journal`/`-wal` side files are disposable; a
      corrupt index is rebuilt on the next index operation. Keep the index directory and both lock files on a local
      writable filesystem where `flock` is reliable; it may be unreliable on some NFS/SMB mounts.

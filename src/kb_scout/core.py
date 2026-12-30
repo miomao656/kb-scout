@@ -122,6 +122,8 @@ class KB:
         token_file: file holding the write token; writes are disabled without it.
         reindex_interval: seconds between staleness checks (default 30).
         weights: (title, tags, hosts, body) BM25 weights.
+        write_lock_file: cross-process write lock path; defaults to ``<index>.write.lock``.
+            Set this to one shared path on every host that writes a shared tree with separate indexes.
     """
 
     def __init__(
@@ -132,11 +134,14 @@ class KB:
         reindex_interval: float = 30.0,
         weights: tuple[float, float, float, float] = (10.0, 5.0, 3.0, 1.0),
         query_log_buffer: bool = False,
+        write_lock_file: str | os.PathLike[str] | None = None,
     ) -> None:
         self.root = pathlib.Path(root).expanduser().resolve()
         self.meta = self.root / "_meta"
         self.index_path = pathlib.Path(index_path) if index_path else self.meta / "index.db"
         self.token_file = pathlib.Path(token_file) if token_file else self.meta / "token"
+        self.write_lock_file = pathlib.Path(write_lock_file) if write_lock_file else self.index_path.with_name(
+            self.index_path.name + ".write.lock")
         self.reindex_interval = max(0.0, float(reindex_interval))
         self.weights = weights
         self._lock = threading.Lock()
@@ -534,8 +539,8 @@ class KB:
 
     @contextlib.contextmanager
     def _write_file_lock(self):
-        """Serialize compare-and-write + reindex across processes sharing the same index."""
-        with self._lock_file(self.index_path.with_name(self.index_path.name + ".write.lock")):
+        """Serialize compare-and-write + reindex across processes sharing the write lock."""
+        with self._lock_file(self.write_lock_file):
             yield
 
     def reindex(self, force: bool = True) -> bool:

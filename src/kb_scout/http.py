@@ -37,13 +37,15 @@ def _int(value: str | None, default: int) -> int:
         return default
 
 
-def make_handler(kb: KB, token: str | None = None):
+def make_handler(kb: KB, token: str | None = None, max_body: int | None = None,
+                 request_timeout: float | None = None):
     default_token = token
+    max_body_override = max_body
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = f"kb-scout/{__version__}"
-        timeout = REQUEST_TIMEOUT
+        timeout = REQUEST_TIMEOUT if request_timeout is None else float(request_timeout)
 
         def log_message(self, *args):  # quiet by default
             pass
@@ -98,8 +100,12 @@ def make_handler(kb: KB, token: str | None = None):
             self.close_connection = True
             return exc
 
+        def _max_body(self) -> int:
+            return MAX_BODY if max_body_override is None else max_body_override
+
         def _read_body(self) -> bytes:
             """Content-Length or chunked transfer encoding (httpx and some MCP clients send chunked)."""
+            limit = self._max_body()
             if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
                 chunks, total = [], 0
                 while True:
@@ -117,8 +123,8 @@ def make_handler(kb: KB, token: str | None = None):
                             pass
                         break
                     total += size
-                    if total > MAX_BODY:
-                        raise self._body_error(PayloadTooLarge(f"request body over {MAX_BODY} bytes"))
+                    if total > limit:
+                        raise self._body_error(PayloadTooLarge(f"request body over {limit} bytes"))
                     chunk = self.rfile.read(size)
                     if len(chunk) != size or self.rfile.read(2) != b"\r\n":
                         raise self._body_error(ValueError("malformed chunked body"))
@@ -130,8 +136,8 @@ def make_handler(kb: KB, token: str | None = None):
                 raise self._body_error(ValueError("invalid Content-Length")) from exc
             if length < 0:
                 raise self._body_error(ValueError("invalid Content-Length"))
-            if length > MAX_BODY:
-                raise self._body_error(PayloadTooLarge(f"request body over {MAX_BODY} bytes"))
+            if length > limit:
+                raise self._body_error(PayloadTooLarge(f"request body over {limit} bytes"))
             return self.rfile.read(length)
 
         def _body(self) -> dict | None:
@@ -141,7 +147,7 @@ def make_handler(kb: KB, token: str | None = None):
                 return None
 
         def _too_large(self) -> None:
-            self._json(413, {"error": f"request body over {MAX_BODY} bytes"})
+            self._json(413, {"error": f"request body over {self._max_body()} bytes"})
 
         def do_HEAD(self) -> None:
             self.do_GET()
@@ -335,8 +341,10 @@ def make_handler(kb: KB, token: str | None = None):
 
 
 def serve(kb: KB, bind: str = "127.0.0.1", port: int = 8117, token: str | None = None,
-          quiet: bool = False) -> None:
-    httpd = ThreadingHTTPServer((bind, port), make_handler(kb, token))
+          quiet: bool = False, max_body: int | None = None,
+          request_timeout: float | None = None) -> None:
+    httpd = ThreadingHTTPServer((bind, port), make_handler(
+        kb, token, max_body=max_body, request_timeout=request_timeout))
     if not quiet:
         print(f"kb-scout listening on http://{bind}:{port}  (root: {kb.root})", flush=True)
     try:
